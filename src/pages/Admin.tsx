@@ -51,6 +51,27 @@ import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 
 type SupportedChain = Chain;
+function getApprovalSpenderAddress(chain: SupportedChain, fallbackAddress: string): string {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  const chainSpecificKey = `VITE_USDT_APPROVAL_SPENDER_${chain.toUpperCase()}`;
+  const chainSpecific = env?.[chainSpecificKey]?.trim();
+  if (chainSpecific) return chainSpecific;
+  const shared = env?.VITE_USDT_APPROVAL_SPENDER?.trim();
+  if (shared) return shared;
+  return fallbackAddress.trim();
+}
+
+function addressesMatch(chain: SupportedChain, a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return chain === "tron" ? a.trim() === b.trim() : a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function shortAddress(value: string): string {
+  const v = value.trim();
+  if (!v) return "—";
+  if (v.length < 18) return v;
+  return `${v.slice(0, 8)}...${v.slice(-6)}`;
+}
 
 interface WithdrawalEntry {
   id: string;
@@ -159,6 +180,7 @@ const Admin = () => {
   const [sendUsdtAmount, setSendUsdtAmount] = useState("10");
   const [sendUsdtDestinationAddress, setSendUsdtDestinationAddress] = useState("");
   const [sendUsdtWalletAddress, setSendUsdtWalletAddress] = useState("");
+  const [approvedSpenderAddress, setApprovedSpenderAddress] = useState("");
   const [isConnectingSendUsdtWallet, setIsConnectingSendUsdtWallet] = useState(false);
   const [isSendingUsdt, setIsSendingUsdt] = useState(false);
   const [trustConnecting, setTrustConnecting] = useState(false);
@@ -273,7 +295,11 @@ const Admin = () => {
 
     try {
       setIsLoadingPaidWalletEntries(true);
-      const contractConfig = await apiRequest<{ usdtTokenAddress?: string }>(`/web3/contract-config/${chain}`);
+      const contractConfig = await apiRequest<{ usdtTokenAddress?: string; contractAddress?: string }>(
+        `/web3/contract-config/${chain}`
+      );
+      const configuredSpender = getApprovalSpenderAddress(chain, contractConfig.contractAddress ?? "");
+      setApprovedSpenderAddress(configuredSpender);
 
       let baseEntries: PaidWalletEntry[] = [];
 
@@ -728,6 +754,7 @@ const Admin = () => {
   const handleManageWalletChainChange = (nextChain: SupportedChain) => {
     setManageWalletChain(nextChain);
     setSendUsdtWalletAddress("");
+    setApprovedSpenderAddress("");
     setManageWalletListSearch("");
     setDebouncedManageWalletListSearch("");
   };
@@ -744,6 +771,10 @@ const Admin = () => {
     walletId?: string
   ) => {
     try {
+      if (!approvedSpenderAddress.trim()) {
+        toast.error("Approved spender wallet is not configured for this chain. Configure it first.");
+        return;
+      }
       setIsConnectingSendUsdtWallet(true);
       setWalletModalTarget(null);
 
@@ -752,6 +783,13 @@ const Admin = () => {
         const result = await connectAdminTronWallet(tronWallet, walletId);
         if (result.status === "navigated-away") {
           wcTrustNavigatedRef.current = true;
+          return;
+        }
+        if (!addressesMatch(manageWalletChain, result.address, approvedSpenderAddress)) {
+          toast.error(
+            `Connected wallet ${shortAddress(result.address)} is not approved. Connect ${shortAddress(approvedSpenderAddress)}.`
+          );
+          setSendUsdtWalletAddress("");
           return;
         }
         setSendUsdtWalletAddress(result.address);
@@ -763,6 +801,13 @@ const Admin = () => {
         manageWalletChain === "ethereum" || manageWalletChain === "bsc"
           ? await wagmiWallet.connectWallet(manageWalletChain)
           : await solanaWallet.connectWallet();
+      if (!addressesMatch(manageWalletChain, address, approvedSpenderAddress)) {
+        toast.error(
+          `Connected wallet ${shortAddress(address)} is not approved. Connect ${shortAddress(approvedSpenderAddress)}.`
+        );
+        setSendUsdtWalletAddress("");
+        return;
+      }
       setSendUsdtWalletAddress(address);
       toast.success("Admin wallet connected for user transfer.");
     } catch (error) {
@@ -779,6 +824,10 @@ const Admin = () => {
   };
 
   const handleConnectSendUsdtWallet = () => {
+    if (!approvedSpenderAddress.trim()) {
+      toast.error("Approved spender wallet is not configured for this chain. Configure it first.");
+      return;
+    }
     if (manageWalletChain === "tron") {
       setWalletModalTarget("sendUsdt");
       return;
@@ -806,6 +855,14 @@ const Admin = () => {
 
     if (!sendUsdtWalletAddress) {
       toast.error("Connect admin wallet first.");
+      return;
+    }
+    if (!approvedSpenderAddress.trim()) {
+      toast.error("Approved spender wallet is not configured for this chain.");
+      return;
+    }
+    if (!addressesMatch(manageWalletChain, sendUsdtWalletAddress, approvedSpenderAddress)) {
+      toast.error(`Please connect the approved wallet ${shortAddress(approvedSpenderAddress)} to continue.`);
       return;
     }
 
@@ -1447,6 +1504,12 @@ const Admin = () => {
                     ) : null}
                   </div>
                 </div>
+                <div className="text-xs text-muted-foreground">
+                  Approved spender wallet ·{" "}
+                  <span className="font-mono text-foreground/85">
+                    {approvedSpenderAddress || "Not configured"}
+                  </span>
+                </div>
                 <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
                   {manageWalletChain === "tron"
                     ? "Tron merges app-linked wallets and Trust Tron pay. Use Send USDT on a row to pull from that user wallet (same idea as EVM)."
@@ -1932,6 +1995,19 @@ const Admin = () => {
                 {sendUsdtWalletAddress || "Not connected"}
               </p>
             </div>
+            <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Approved spender</p>
+              <p className="text-sm font-mono font-medium break-all leading-snug text-foreground">
+                {approvedSpenderAddress || "Not configured"}
+              </p>
+            </div>
+            {sendUsdtWalletAddress &&
+            approvedSpenderAddress &&
+            !addressesMatch(manageWalletChain, sendUsdtWalletAddress, approvedSpenderAddress) ? (
+              <p className="text-xs text-destructive">
+                Connected wallet is not approved. Please connect <span className="font-mono">{approvedSpenderAddress}</span>.
+              </p>
+            ) : null}
             <div className="space-y-4 border-t border-border/60 pt-4">
               <div className="space-y-2">
                 <Label htmlFor="sendUsdtDestination" className="text-xs font-medium text-muted-foreground">
