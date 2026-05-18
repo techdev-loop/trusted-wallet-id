@@ -4,6 +4,7 @@ Private Web3 identity-linked wallet registry platform.
 
 ## Features
 
+
 - **Email-based KYC**: Traditional email signup with OTP verification and KYC submission
 - **Web3 Wallet Verification**: Direct wallet connection and 10 USDT payment for instant verification
 - **Multi-Chain Support**: Ethereum, BSC, Tron, and Solana
