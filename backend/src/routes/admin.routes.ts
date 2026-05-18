@@ -68,6 +68,16 @@ const operatorCapabilitiesPatchSchema = z.object({
   capabilities: z.array(z.string()).refine((c) => isValidCapabilityList(c), { message: "Invalid capability value" })
 });
 
+const operatorUpsertSchema = z.object({
+  email: z.string().trim().email().transform((value) => value.toLowerCase()),
+  role: z.enum(["admin", "compliance"]).default("admin"),
+  capabilities: z
+    .array(z.string())
+    .optional()
+    .default(["*"])
+    .refine((c) => isValidCapabilityList(c), { message: "Invalid capability value" })
+});
+
 const router = Router();
 
 const BCRYPT_ROUNDS = 12;
@@ -231,6 +241,93 @@ router.get("/operators", requireCapability("operators:manage"), async (_req: Aut
       role: row.role,
       capabilities: capabilitiesFromDbRow(row.role as "admin" | "compliance", row.admin_capabilities)
     }))
+  });
+});
+
+router.post("/operators", requireCapability("operators:manage"), async (req: AuthenticatedRequest, res) => {
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const parsed = operatorUpsertSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+
+  const { email, role, capabilities } = parsed.data;
+  const existing = await identityDb.query<{ id: string; role: string; admin_capabilities: string[] | null }>(
+    `
+      SELECT id, role, admin_capabilities
+      FROM users
+      WHERE lower(trim(email)) = $1
+      LIMIT 1
+    `,
+    [email]
+  );
+
+  const current = existing.rows[0];
+  let operatorId = "";
+  let status: "created" | "updated" = "created";
+
+  if (current) {
+    operatorId = current.id;
+    status = "updated";
+    await identityDb.query(
+      `
+        UPDATE users
+        SET email = $2,
+            role = $3,
+            admin_capabilities = $4::text[]
+        WHERE id = $1::uuid
+      `,
+      [operatorId, email, role, capabilities]
+    );
+  } else {
+    const inserted = await identityDb.query<{ id: string }>(
+      `
+        INSERT INTO users (email, role, admin_capabilities)
+        VALUES ($1, $2, $3::text[])
+        RETURNING id
+      `,
+      [email, role, capabilities]
+    );
+    operatorId = inserted.rows[0]?.id ?? "";
+  }
+
+  if (!operatorId) {
+    throw new HttpError("Failed to save operator", StatusCodes.INTERNAL_SERVER_ERROR);
+  }
+
+  const readBack = await identityDb.query<{ id: string; email: string; role: string; admin_capabilities: string[] | null }>(
+    `SELECT id, email, role, admin_capabilities FROM users WHERE id = $1::uuid LIMIT 1`,
+    [operatorId]
+  );
+  const saved = readBack.rows[0];
+  if (!saved) {
+    throw new HttpError("Operator not found after save", StatusCodes.INTERNAL_SERVER_ERROR);
+  }
+
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_OPERATOR_UPSERT",
+    targetUserId: saved.id,
+    metadata: {
+      email: saved.email,
+      role: saved.role,
+      capabilities: capabilitiesFromDbRow(saved.role as "admin" | "compliance", saved.admin_capabilities),
+      status
+    }
+  });
+
+  res.status(StatusCodes.OK).json({
+    status,
+    operator: {
+      id: saved.id,
+      email: saved.email,
+      role: saved.role,
+      capabilities: capabilitiesFromDbRow(saved.role as "admin" | "compliance", saved.admin_capabilities)
+    }
   });
 });
 

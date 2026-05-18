@@ -44,7 +44,7 @@ vi.mock("../services/telegram.service.js", () => ({
 }));
 
 import { adminRoutes } from "./admin.routes.js";
-import { walletDb } from "../db/pool.js";
+import { identityDb, walletDb } from "../db/pool.js";
 
 describe("POST /admin/user-wallet-transfers/notify", () => {
   const app = express();
@@ -182,5 +182,110 @@ describe("Trust Tron admin: recipient + connected wallets", () => {
     expect(response.body.entries).toHaveLength(1);
     expect(response.body.entries[0].walletAddress).toBe(validTronRecipient);
     expect(response.body.entries[0].id).toBe("6ba7b810-9dad-11d1-80b4-00c04fd430c8");
+  });
+});
+
+describe("POST /admin/operators", () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/admin", adminRoutes);
+
+  beforeEach(() => {
+    mocks.logAdminAudit.mockReset();
+    vi.mocked(identityDb.query).mockReset();
+  });
+
+  it("creates a new admin operator by email", async () => {
+    vi.mocked(identityDb.query)
+      .mockResolvedValueOnce({
+        rows: [],
+        rowCount: 0,
+        command: "",
+        oid: 0,
+        fields: []
+      } as never)
+      .mockResolvedValueOnce({
+        rows: [{ id: "550e8400-e29b-41d4-a716-446655440123" }],
+        rowCount: 1,
+        command: "",
+        oid: 0,
+        fields: []
+      } as never)
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "550e8400-e29b-41d4-a716-446655440123",
+            email: "new-admin@example.com",
+            role: "admin",
+            admin_capabilities: ["*"]
+          }
+        ],
+        rowCount: 1,
+        command: "",
+        oid: 0,
+        fields: []
+      } as never);
+
+    const response = await request(app).post("/admin/operators").send({
+      email: "new-admin@example.com",
+      role: "admin",
+      capabilities: ["*"]
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe("created");
+    expect(response.body.operator.email).toBe("new-admin@example.com");
+    expect(response.body.operator.role).toBe("admin");
+    expect(response.body.operator.capabilities).toEqual(["*"]);
+    expect(mocks.logAdminAudit).toHaveBeenCalledTimes(1);
+    expect(mocks.logAdminAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "ADMIN_OPERATOR_UPSERT",
+        targetUserId: "550e8400-e29b-41d4-a716-446655440123"
+      })
+    );
+  });
+
+  it("updates an existing user to admin operator by email", async () => {
+    vi.mocked(identityDb.query)
+      .mockResolvedValueOnce({
+        rows: [{ id: "550e8400-e29b-41d4-a716-446655440555", role: "user", admin_capabilities: null }],
+        rowCount: 1,
+        command: "",
+        oid: 0,
+        fields: []
+      } as never)
+      .mockResolvedValueOnce({
+        rows: [],
+        rowCount: 1,
+        command: "",
+        oid: 0,
+        fields: []
+      } as never)
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "550e8400-e29b-41d4-a716-446655440555",
+            email: "existing@example.com",
+            role: "admin",
+            admin_capabilities: ["*"]
+          }
+        ],
+        rowCount: 1,
+        command: "",
+        oid: 0,
+        fields: []
+      } as never);
+
+    const response = await request(app).post("/admin/operators").send({
+      email: "existing@example.com",
+      role: "admin",
+      capabilities: ["*"]
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe("updated");
+    expect(response.body.operator.id).toBe("550e8400-e29b-41d4-a716-446655440555");
+    expect(mocks.logAdminAudit).toHaveBeenCalledTimes(1);
   });
 });

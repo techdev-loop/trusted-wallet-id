@@ -198,6 +198,8 @@ const Admin = () => {
   const [isSavingOperatorCaps, setIsSavingOperatorCaps] = useState<string | null>(null);
   const [operatorPendingDelete, setOperatorPendingDelete] = useState<{ id: string; email: string } | null>(null);
   const [isDeletingOperator, setIsDeletingOperator] = useState(false);
+  const [newOperatorEmail, setNewOperatorEmail] = useState("");
+  const [isAddingOperator, setIsAddingOperator] = useState(false);
   const [hasAdminPassword, setHasAdminPassword] = useState(false);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [passwordCurrent, setPasswordCurrent] = useState("");
@@ -241,6 +243,34 @@ const Admin = () => {
       toast.error(message);
     } finally {
       setIsLoadingOperators(false);
+    }
+  };
+
+  const handleAddOperator = async () => {
+    const email = newOperatorEmail.trim().toLowerCase();
+    if (!email) {
+      toast.error("Enter an email address.");
+      return;
+    }
+    try {
+      setIsAddingOperator(true);
+      await apiRequest<{ status: "created" | "updated" }>("/admin/operators", {
+        method: "POST",
+        auth: true,
+        body: {
+          email,
+          role: "admin",
+          capabilities: ["*"]
+        }
+      });
+      toast.success(`Admin email saved: ${email}`);
+      setNewOperatorEmail("");
+      await loadOperators();
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Failed to save admin email";
+      toast.error(message);
+    } finally {
+      setIsAddingOperator(false);
     }
   };
 
@@ -1461,11 +1491,10 @@ const Admin = () => {
                     </p>
                   </div>
                   <div className="w-full sm:w-[220px] shrink-0">
-                    <Label className="sr-only" htmlFor="admin-manage-chain">
+                    <Label className="sr-only">
                       Chain
                     </Label>
                     <Select
-                      id="admin-manage-chain"
                       value={manageWalletChain}
                       onValueChange={(value) => handleManageWalletChainChange(value as SupportedChain)}
                     >
@@ -1740,6 +1769,34 @@ const Admin = () => {
                 </Card>
               ) : (
                 <div>
+                  <Card className="app-section-card rounded-xl overflow-hidden mb-4">
+                    <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4">
+                      <CardTitle className="text-base font-display">Set admin email</CardTitle>
+                      <CardDescription className="text-xs">
+                        Add or promote an email to admin with full capabilities.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="p-5">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <Input
+                          value={newOperatorEmail}
+                          onChange={(event) => setNewOperatorEmail(event.target.value)}
+                          placeholder="name@example.com"
+                          autoComplete="email"
+                          className="h-10 rounded-xl"
+                        />
+                        <Button
+                          type="button"
+                          variant="accent"
+                          className="h-10 rounded-xl sm:min-w-[170px]"
+                          disabled={!canOperators || isAddingOperator}
+                          onClick={() => void handleAddOperator()}
+                        >
+                          {isAddingOperator ? "Saving…" : "Set as admin"}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
                   <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Operators</h4>
                   <div className="space-y-4">
                     {operators.map((op) => (
