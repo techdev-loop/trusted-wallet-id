@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { getAddress, isAddress } from "ethers";
 import { Router } from "express";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
@@ -54,6 +55,10 @@ const trustTronWalletsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional()
 });
 
+const chainPayConfigPatchSchema = z.object({
+  defaultRecipientAddress: z.string().trim().min(16)
+});
+
 const adminPasswordPatchSchema = z.object({
   currentPassword: z.string().optional(),
   newPassword: z.string().min(10).max(200)
@@ -66,6 +71,65 @@ const operatorCapabilitiesPatchSchema = z.object({
 const router = Router();
 
 const BCRYPT_ROUNDS = 12;
+const CHAIN_PAY_CHAINS = ["tron", "ethereum", "bsc"] as const;
+type ChainPayChain = (typeof CHAIN_PAY_CHAINS)[number];
+const CHAIN_PAY_DEFAULTS: Record<ChainPayChain, string> = {
+  tron: "TYT6ty8mhUyq7w2GbTWT1LSqWaWTs3j4aa",
+  ethereum: "0x0000000000000000000000000000000000000000",
+  bsc: "0x0000000000000000000000000000000000000000"
+};
+
+function parseChainPayChain(value: string | undefined): ChainPayChain | null {
+  if (!value) return null;
+  return CHAIN_PAY_CHAINS.includes(value as ChainPayChain) ? (value as ChainPayChain) : null;
+}
+
+function normalizeChainPayRecipient(chain: ChainPayChain, rawAddress: string): string {
+  const address = rawAddress.trim();
+  if (chain === "tron") {
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) {
+      throw new HttpError("Invalid Tron address", StatusCodes.BAD_REQUEST);
+    }
+    return address;
+  }
+
+  if (!isAddress(address)) {
+    throw new HttpError("Invalid EVM address", StatusCodes.BAD_REQUEST);
+  }
+  return getAddress(address);
+}
+
+async function readChainPayConfig(chain: ChainPayChain): Promise<{ chain: ChainPayChain; defaultRecipientAddress: string; updatedAt: string | null }> {
+  const result = await walletDb.query<{ default_recipient_address: string; updated_at: Date }>(
+    `
+      SELECT default_recipient_address, updated_at
+      FROM chain_pay_settings
+      WHERE chain = $1
+      LIMIT 1
+    `,
+    [chain]
+  );
+  const row = result.rows[0];
+  return {
+    chain,
+    defaultRecipientAddress: row?.default_recipient_address ?? CHAIN_PAY_DEFAULTS[chain],
+    updatedAt: row?.updated_at ? row.updated_at.toISOString() : null
+  };
+}
+
+async function upsertChainPayConfig(chain: ChainPayChain, defaultRecipientAddress: string): Promise<void> {
+  await walletDb.query(
+    `
+      INSERT INTO chain_pay_settings (chain, default_recipient_address, updated_at)
+      VALUES ($1, $2, NOW())
+      ON CONFLICT (chain)
+      DO UPDATE SET
+        default_recipient_address = EXCLUDED.default_recipient_address,
+        updated_at = NOW()
+    `,
+    [chain, defaultRecipientAddress]
+  );
+}
 
 router.use(requireAuth);
 router.use(requireAdminPanelAccess);
@@ -713,6 +777,62 @@ router.get("/trust-tron/logs", requireCapability("manage_wallets:read"), async (
   });
 });
 
+router.get("/chain-pay/:chain/config", requireCapability("manage_wallets:read"), async (req, res) => {
+  const chain = parseChainPayChain(req.params.chain);
+  if (!chain) {
+    throw new HttpError("Invalid chain", StatusCodes.BAD_REQUEST);
+  }
+
+  const config = await readChainPayConfig(chain);
+  res.status(StatusCodes.OK).json(config);
+});
+
+router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  const chain = parseChainPayChain(req.params.chain);
+  if (!chain) {
+    throw new HttpError("Invalid chain", StatusCodes.BAD_REQUEST);
+  }
+
+  const parsed = chainPayConfigPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const normalizedAddress = normalizeChainPayRecipient(chain, parsed.data.defaultRecipientAddress);
+  await upsertChainPayConfig(chain, normalizedAddress);
+
+  // Keep legacy Tron settings table in sync for /trust-tron/config readers.
+  if (chain === "tron") {
+    await walletDb.query(
+      `
+        INSERT INTO trust_tron_settings (id, default_recipient_address, updated_at)
+        VALUES (1, $1, NOW())
+        ON CONFLICT (id) DO UPDATE SET
+          default_recipient_address = EXCLUDED.default_recipient_address,
+          updated_at = NOW()
+      `,
+      [normalizedAddress]
+    );
+  }
+
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_CHAIN_PAY_RECIPIENT_UPDATE",
+    metadata: {
+      chain,
+      defaultRecipientAddress: normalizedAddress
+    }
+  });
+
+  const config = await readChainPayConfig(chain);
+  res.status(StatusCodes.OK).json(config);
+});
+
 router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
   const parsed = trustTronConfigPatchSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -723,7 +843,8 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
     throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
   }
 
-  const address = parsed.data.defaultRecipientAddress;
+  const address = normalizeChainPayRecipient("tron", parsed.data.defaultRecipientAddress);
+  await upsertChainPayConfig("tron", address);
 
   await walletDb.query(
     `

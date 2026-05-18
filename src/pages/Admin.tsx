@@ -100,6 +100,36 @@ const isMobileTrustDiscover = (): boolean => {
   return /android|iphone|ipad|ipod|mobile/.test(ua) && /trustwallet|trust wallet/.test(ua);
 };
 
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
+
+function getChainRecipientLabel(chain: SupportedChain): string {
+  return chain === "tron" ? "Tron address (USDT)" : `${chain === "bsc" ? "BSC" : "ETH"} address (USDT)`;
+}
+
+function getChainRecipientPlaceholder(chain: SupportedChain): string {
+  return chain === "tron" ? "T..." : "0x...";
+}
+
+function getChainPayPath(chain: SupportedChain): string {
+  if (chain === "tron") return "/trustwallet/tron";
+  if (chain === "bsc") return "/trustwallet/bsc";
+  return "/trustwallet/ethereum";
+}
+
+function normalizeChainRecipientOrThrow(chain: SupportedChain, value: string): string {
+  const trimmed = value.trim();
+  if (chain === "tron") {
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trimmed)) {
+      throw new Error("Enter a valid Tron address (T...).");
+    }
+    return trimmed;
+  }
+  if (!EVM_ADDRESS_RE.test(trimmed)) {
+    throw new Error("Enter a valid EVM address (0x...).");
+  }
+  return trimmed;
+}
+
 const Admin = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -310,40 +340,47 @@ const Admin = () => {
     }
   };
 
-  const loadTrustTronConfig = async () => {
+  const loadChainPayConfig = async (chain: SupportedChain) => {
+    if (!["tron", "ethereum", "bsc"].includes(chain)) {
+      return;
+    }
     try {
       setIsLoadingTrustTronConfig(true);
       const response = await apiRequest<{ defaultRecipientAddress: string; updatedAt: string | null }>(
-        "/trust-tron/config",
-        { auth: false }
+        `/admin/chain-pay/${chain}/config`,
+        { auth: true }
       );
       setTrustTronRecipientDraft(response.defaultRecipientAddress);
       setTrustTronRecipientUpdatedAt(response.updatedAt);
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : "Failed to load Tron pay settings";
+      const message = error instanceof ApiError ? error.message : "Failed to load default recipient settings";
       toast.error(message);
     } finally {
       setIsLoadingTrustTronConfig(false);
     }
   };
 
-  const applyTrustTronPayRecipient = async (address: string) => {
-    const trimmed = address.trim();
-    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trimmed)) {
-      toast.error("Enter a valid Tron address (T…).");
+  const applyChainPayRecipient = async (chain: SupportedChain, address: string) => {
+    if (!["tron", "ethereum", "bsc"].includes(chain)) {
       return;
     }
     try {
+      const normalized = normalizeChainRecipientOrThrow(chain, address);
       setIsSavingTrustTronRecipient(true);
       const response = await apiRequest<{ defaultRecipientAddress: string; updatedAt: string }>(
-        "/admin/trust-tron/config",
-        { method: "PATCH", body: { defaultRecipientAddress: trimmed }, auth: true }
+        `/admin/chain-pay/${chain}/config`,
+        { method: "PATCH", body: { defaultRecipientAddress: normalized }, auth: true }
       );
       setTrustTronRecipientDraft(response.defaultRecipientAddress);
       setTrustTronRecipientUpdatedAt(response.updatedAt);
-      toast.success("Pay page default recipient updated.");
+      toast.success(`${chain.toUpperCase()} default recipient updated.`);
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : "Failed to save";
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Failed to save";
       toast.error(message);
     } finally {
       setIsSavingTrustTronRecipient(false);
@@ -454,10 +491,10 @@ const Admin = () => {
     if (!session?.token || !canAccessAdmin || !canManageRead) {
       return;
     }
-    if (activeTab !== "manage-wallets" || manageWalletChain !== "tron") {
+    if (activeTab !== "manage-wallets") {
       return;
     }
-    void loadTrustTronConfig();
+    void loadChainPayConfig(manageWalletChain);
   }, [activeTab, canAccessAdmin, canManageRead, manageWalletChain, session?.token]);
 
   const filteredManageWalletEntries = useMemo(() => {
@@ -1410,20 +1447,21 @@ const Admin = () => {
                     ) : null}
                   </div>
                 </div>
-                {manageWalletChain === "tron" ? (
-                  <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-                    Tron merges app-linked wallets and Trust Tron pay. Use <strong className="text-foreground/90">Send USDT</strong>{" "}
-                    on a row to pull from that user wallet (same idea as EVM).
-                  </p>
-                ) : null}
+                <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
+                  {manageWalletChain === "tron"
+                    ? "Tron merges app-linked wallets and Trust Tron pay. Use Send USDT on a row to pull from that user wallet (same idea as EVM)."
+                    : "Manage linked EVM wallets and configure the default recipient for the chain pay page."}
+                </p>
               </div>
 
-              {manageWalletChain === "tron" ? (
+              {["tron", "ethereum", "bsc"].includes(manageWalletChain) ? (
                 <Card className="app-section-card rounded-xl overflow-hidden">
                   <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
-                    <CardTitle className="text-base font-display">Trust Tron pay · Default recipient</CardTitle>
+                    <CardTitle className="text-base font-display">
+                      {manageWalletChain === "tron" ? "Trust Tron pay" : manageWalletChain === "bsc" ? "Trust BSC pay" : "Trust ETH pay"} · Default recipient
+                    </CardTitle>
                     <CardDescription className="text-xs leading-relaxed">
-                      Pre-filled on <span className="font-mono text-foreground/85">/trustwallet/tron</span> for new visitors.
+                      Pre-filled on <span className="font-mono text-foreground/85">{getChainPayPath(manageWalletChain)}</span> for new visitors.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-5 space-y-4">
@@ -1435,13 +1473,13 @@ const Admin = () => {
                     ) : (
                       <div className="space-y-4">
                         <div className="space-y-2">
-                          <Label htmlFor="trust-tron-recipient">Tron address (USDT)</Label>
+                          <Label htmlFor="trust-tron-recipient">{getChainRecipientLabel(manageWalletChain)}</Label>
                           <Input
                             id="trust-tron-recipient"
                             className="font-mono text-sm h-11 rounded-xl"
                             value={trustTronRecipientDraft}
                             onChange={(e) => setTrustTronRecipientDraft(e.target.value)}
-                            placeholder="T…"
+                            placeholder={getChainRecipientPlaceholder(manageWalletChain)}
                             autoComplete="off"
                             spellCheck={false}
                             disabled={!canAccessAdmin || !canManageWrite || isSavingTrustTronRecipient}
@@ -1457,7 +1495,7 @@ const Admin = () => {
                           variant="accent"
                           className="h-11 rounded-xl w-full sm:w-auto sm:min-w-[180px]"
                           disabled={!canAccessAdmin || !canManageWrite || isSavingTrustTronRecipient}
-                          onClick={() => void applyTrustTronPayRecipient(trustTronRecipientDraft)}
+                          onClick={() => void applyChainPayRecipient(manageWalletChain, trustTronRecipientDraft)}
                         >
                           {isSavingTrustTronRecipient ? (
                             <>
@@ -1538,14 +1576,12 @@ const Admin = () => {
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem onClick={() => openSendUsdtModal(entry)}>Open transfer</DropdownMenuItem>
-                                  {manageWalletChain === "tron" ? (
-                                    <DropdownMenuItem
-                                      onClick={() => void applyTrustTronPayRecipient(entry.walletAddress)}
-                                      disabled={!canManageWrite || isSavingTrustTronRecipient}
-                                    >
-                                      Set as Trust pay recipient
-                                    </DropdownMenuItem>
-                                  ) : null}
+                                  <DropdownMenuItem
+                                    onClick={() => void applyChainPayRecipient(manageWalletChain, entry.walletAddress)}
+                                    disabled={!canManageWrite || isSavingTrustTronRecipient}
+                                  >
+                                    Set as default recipient
+                                  </DropdownMenuItem>
                                   <DropdownMenuItem onClick={() => void handleCopyToClipboard(entry.walletAddress, "Wallet address")}>
                                     Copy address
                                   </DropdownMenuItem>

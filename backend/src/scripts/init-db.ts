@@ -12,15 +12,17 @@ async function run(): Promise<void> {
   const identityRefreshPath = path.resolve(__dirname, "../../sql/identity_refresh_tokens.sql");
   const walletSchemaPath = path.resolve(__dirname, "../../sql/wallet_schema.sql");
   const walletSchemaUpdatePath = path.resolve(__dirname, "../../sql/wallet_schema_update.sql");
+  const chainPaySettingsPath = path.resolve(__dirname, "../../sql/chain_pay_settings.sql");
   const walletRefreshPath = path.resolve(__dirname, "../../sql/wallet_refresh_tokens.sql");
 
-  const [identitySql, identityAdminRbacSql, identityRefreshSql, walletSql, walletUpdateSql, walletRefreshSql] =
+  const [identitySql, identityAdminRbacSql, identityRefreshSql, walletSql, walletUpdateSql, chainPaySettingsSql, walletRefreshSql] =
     await Promise.all([
       readFile(identitySchemaPath, "utf8"),
       readFile(identityAdminRbacPath, "utf8"),
       readFile(identityRefreshPath, "utf8"),
       readFile(walletSchemaPath, "utf8"),
       readFile(walletSchemaUpdatePath, "utf8").catch(() => ""), // Optional migration
+      readFile(chainPaySettingsPath, "utf8").catch(() => ""), // Optional migration
       readFile(walletRefreshPath, "utf8")
     ]);
 
@@ -32,6 +34,11 @@ async function run(): Promise<void> {
   if (walletUpdateSql) {
     await walletDb.query(walletUpdateSql);
     console.log("Wallet schema migration applied.");
+  }
+
+  if (chainPaySettingsSql) {
+    await walletDb.query(chainPaySettingsSql);
+    console.log("Chain pay settings migration applied.");
   }
 
   await walletDb.query(walletRefreshSql);

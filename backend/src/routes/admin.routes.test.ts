@@ -127,6 +127,7 @@ describe("Trust Tron admin: recipient + connected wallets", () => {
   it("PATCH /admin/trust-tron/config updates default recipient and audits", async () => {
     vi.mocked(walletDb.query)
       .mockResolvedValueOnce({ rows: [], rowCount: 0, command: "", oid: 0, fields: [] } as never)
+      .mockResolvedValueOnce({ rows: [], rowCount: 0, command: "", oid: 0, fields: [] } as never)
       .mockResolvedValueOnce({
         rows: [{ updated_at: new Date("2026-04-02T12:00:00.000Z") }],
         rowCount: 1,
