@@ -79,9 +79,10 @@ const CHAIN_PAY_DEFAULTS: Record<ChainPayChain, string> = {
   bsc: "0x0000000000000000000000000000000000000000"
 };
 
-function parseChainPayChain(value: string | undefined): ChainPayChain | null {
-  if (!value) return null;
-  return CHAIN_PAY_CHAINS.includes(value as ChainPayChain) ? (value as ChainPayChain) : null;
+function parseChainPayChain(value: string | string[] | undefined): ChainPayChain | null {
+  const normalized = Array.isArray(value) ? value[0] : value;
+  if (!normalized) return null;
+  return CHAIN_PAY_CHAINS.includes(normalized as ChainPayChain) ? (normalized as ChainPayChain) : null;
 }
 
 function normalizeChainPayRecipient(chain: ChainPayChain, rawAddress: string): string {
