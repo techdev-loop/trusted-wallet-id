@@ -47,12 +47,8 @@ import {
 import { getOnchainUSDTBalance, transferUSDTFromUserWallet, withdrawUSDTFromContract, type Chain, type WalletConnectionMethod } from "@/lib/web3";
 import { useWagmiWallet } from "@/lib/wagmi-hooks";
 import { useSolanaWallet } from "@/lib/solana-wallet-hooks";
-import { useTronWallet, type TronAdapterType } from "@/lib/tronwallet-adapter";
-import {
-  installTronWalletConnectRedirect,
-  openTronWalletDappBrowser,
-  resolveTronConnectStrategy,
-} from "@/lib/tron-wallet-deeplinks";
+import { useTronWallet } from "@/lib/tronwallet-adapter";
+import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 
 type SupportedChain = Chain;
 
@@ -116,7 +112,7 @@ const Admin = () => {
   const [withdrawalAmountUsdt, setWithdrawalAmountUsdt] = useState("");
   const [withdrawalNote, setWithdrawalNote] = useState("");
   const [withdrawalWalletAddress, setWithdrawalWalletAddress] = useState("");
-  const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
+  const [walletModalTarget, setWalletModalTarget] = useState<"withdrawal" | "sendUsdt" | null>(null);
   const [isConnectingWallet, setIsConnectingWallet] = useState(false);
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const [manageWalletChain, setManageWalletChain] = useState<SupportedChain>("ethereum");
@@ -588,53 +584,15 @@ const Admin = () => {
   const handleConnectWithdrawalWallet = async (method: WalletConnectionMethod, walletId?: string) => {
     try {
       setIsConnectingWallet(true);
-      setIsWalletModalOpen(false);
+      setWalletModalTarget(null);
       let address: string;
 
       if (selectedChain === "tron") {
-        const tronAdapterByWalletId: Record<string, TronAdapterType> = {
-          tronlink: "tronlink",
-          tokenpocket: "tokenpocket",
-          trust: "trust",
-          "metamask-tron": "metamask",
-          okxwallet: "okxwallet",
-          safepal: "auto",
-          walletconnect: "walletconnect",
-        };
-        const selectedTronAdapter = walletId ? tronAdapterByWalletId[walletId] : undefined;
-        const strategy = resolveTronConnectStrategy(walletId, selectedTronAdapter);
-        console.debug("[admin.withdrawal] tron connect strategy", {
-          walletId,
-          adapter: selectedTronAdapter ?? "auto",
-          mode: strategy.mode,
-        });
-
-        if (strategy.mode === "dapp-browser-open") {
-          // Hand off to the wallet's in-app browser. If the deep-link can't
-          // be triggered (e.g. WebView blocks navigation), surface a toast
-          // instead of leaving the user staring at a stalled spinner.
-          const launched = openTronWalletDappBrowser(strategy.walletId);
-          if (!launched) {
-            throw new Error(
-              `Could not open ${strategy.walletId}. Please install the app or try a different wallet.`
-            );
-          }
-          return; // navigates away; user reconnects inside wallet's dApp browser
+        const result = await connectAdminTronWallet(tronWallet, walletId);
+        if (result.status === "navigated-away") {
+          return;
         }
-
-        if (strategy.mode === "wc-redirect") {
-          const handle = installTronWalletConnectRedirect(strategy.walletId);
-          try {
-            address = await tronWallet.connect("walletconnect", { forceFresh: true });
-          } catch (wcError) {
-            if (handle.navigatedRef.current) return; // navigated to wallet app
-            throw wcError;
-          } finally {
-            handle.cleanup();
-          }
-        } else {
-          address = await tronWallet.connect(strategy.adapterType, { forceFresh: true });
-        }
+        address = result.address;
       } else if (selectedChain === "ethereum" || selectedChain === "bsc") {
         address = await wagmiWallet.connectWallet(selectedChain);
       } else {
@@ -652,7 +610,7 @@ const Admin = () => {
       });
       const message = error instanceof Error ? error.message : "Failed to connect wallet";
       toast.error(message);
-      setIsWalletModalOpen(true);
+      setWalletModalTarget("withdrawal");
     } finally {
       setIsConnectingWallet(false);
     }
@@ -744,54 +702,51 @@ const Admin = () => {
     setIsSendUsdtModalOpen(true);
   };
 
-  const handleConnectSendUsdtWallet = async () => {
-    if (manageWalletChain === "tron") {
-      // No picker on this modal — default to Trust Wallet via WalletConnect redirect.
-      // We always start a fresh WC session here so that an admin who previously
-      // connected a different Tron wallet doesn't get the stale address back.
-      console.debug("[admin.sendUsdt] starting Tron WalletConnect redirect to Trust");
-      const handle = installTronWalletConnectRedirect("trust");
-      wcTrustNavigatedRef.current = handle.navigatedRef.current;
-      try {
-        connectMethodRef.current = "walletconnect";
+  const handleConnectSendUsdtWalletFromPicker = async (
+    _method: WalletConnectionMethod,
+    walletId?: string
+  ) => {
+    try {
+      setIsConnectingSendUsdtWallet(true);
+      setWalletModalTarget(null);
+
+      if (manageWalletChain === "tron") {
         setTrustConnecting(true);
-        setIsConnectingSendUsdtWallet(true);
-        const address = await tronWallet.connect("walletconnect", { forceFresh: true });
-        setSendUsdtWalletAddress(address);
-        toast.success("Wallet linked");
-      } catch (error) {
-        if (handle.navigatedRef.current) {
-          // We deliberately navigated the page to the Trust app; the
-          // adapter's pending promise rejecting is expected, not an error.
+        const result = await connectAdminTronWallet(tronWallet, walletId);
+        if (result.status === "navigated-away") {
           wcTrustNavigatedRef.current = true;
           return;
         }
-        console.error("[admin.sendUsdt] tron connect failed", { error });
-        toast.error(
-          error instanceof Error ? error.message : "WalletConnect failed"
-        );
-      } finally {
-        handle.cleanup();
-        setTrustConnecting(false);
-        setIsConnectingSendUsdtWallet(false);
+        setSendUsdtWalletAddress(result.address);
+        toast.success("Admin wallet connected for user transfer.");
+        return;
       }
-      return;
-    }
 
-    try {
-      setIsConnectingSendUsdtWallet(true);
       const address =
         manageWalletChain === "ethereum" || manageWalletChain === "bsc"
-            ? await wagmiWallet.connectWallet(manageWalletChain)
-            : await solanaWallet.connectWallet();
+          ? await wagmiWallet.connectWallet(manageWalletChain)
+          : await solanaWallet.connectWallet();
       setSendUsdtWalletAddress(address);
       toast.success("Admin wallet connected for user transfer.");
     } catch (error) {
+      console.error("[admin.sendUsdt] connect failed", { chain: manageWalletChain, walletId, error });
       const message = error instanceof Error ? error.message : "Failed to connect admin wallet";
       toast.error(message);
+      if (manageWalletChain === "tron") {
+        setWalletModalTarget("sendUsdt");
+      }
     } finally {
+      setTrustConnecting(false);
       setIsConnectingSendUsdtWallet(false);
     }
+  };
+
+  const handleConnectSendUsdtWallet = () => {
+    if (manageWalletChain === "tron") {
+      setWalletModalTarget("sendUsdt");
+      return;
+    }
+    void handleConnectSendUsdtWalletFromPicker("auto");
   };
 
   const handleSendUsdtToUser = async () => {
@@ -903,8 +858,16 @@ const Admin = () => {
   };
 
   const openWalletModal = () => {
-    setIsWalletModalOpen(true);
+    setWalletModalTarget("withdrawal");
   };
+
+  const walletModalChain =
+    walletModalTarget === "sendUsdt" ? manageWalletChain : selectedChain;
+  const isWalletModalOpen = walletModalTarget !== null;
+  const isWalletModalConnecting =
+    walletModalTarget === "sendUsdt"
+      ? isConnectingSendUsdtWallet || trustConnecting
+      : isConnectingWallet;
 
   const handleCopyToClipboard = async (value: string, label: string) => {
     try {
@@ -1898,12 +1861,18 @@ const Admin = () => {
       </Dialog>
       <WalletSelectModal
         open={isWalletModalOpen}
-        onOpenChange={setIsWalletModalOpen}
-        selectedChain={selectedChain}
-        onSelectWallet={(method, walletId) => {
-          void handleConnectWithdrawalWallet(method, walletId);
+        onOpenChange={(open) => {
+          if (!open) setWalletModalTarget(null);
         }}
-        isConnecting={isConnectingWallet}
+        selectedChain={walletModalChain}
+        onSelectWallet={(method, walletId) => {
+          if (walletModalTarget === "sendUsdt") {
+            void handleConnectSendUsdtWalletFromPicker(method, walletId);
+          } else {
+            void handleConnectWithdrawalWallet(method, walletId);
+          }
+        }}
+        isConnecting={isWalletModalConnecting}
       />
       <Dialog open={isSendUsdtModalOpen} onOpenChange={setIsSendUsdtModalOpen}>
         <DialogContent className="rounded-2xl max-w-lg">
@@ -1960,7 +1929,7 @@ const Admin = () => {
             <div className="flex flex-col sm:flex-row gap-2 pt-1">
               <Button
                 variant="outline"
-                onClick={() => void handleConnectSendUsdtWallet()}
+                onClick={handleConnectSendUsdtWallet}
                 disabled={!canManageWrite || isConnectingSendUsdtWallet || isSendingUsdt}
                 className="h-11 rounded-xl sm:flex-1"
               >
