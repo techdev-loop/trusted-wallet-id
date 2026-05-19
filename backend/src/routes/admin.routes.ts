@@ -14,6 +14,7 @@ import {
 } from "../middleware/auth.js";
 import { decryptText } from "../security/encryption.js";
 import { logAdminAudit } from "../services/audit.service.js";
+import { syncChainRecipientToVercelEnv } from "../services/vercel-env-sync.service.js";
 import {
   sendAdminUserWalletTransferTelegramNotification,
   sendTelegramTestMessage
@@ -139,6 +140,19 @@ async function upsertChainPayConfig(chain: ChainPayChain, defaultRecipientAddres
         updated_at = NOW()
     `,
     [chain, defaultRecipientAddress]
+  );
+}
+
+async function syncLegacyTrustTronSetting(defaultRecipientAddress: string): Promise<void> {
+  await walletDb.query(
+    `
+      INSERT INTO trust_tron_settings (id, default_recipient_address, updated_at)
+      VALUES (1, $1, NOW())
+      ON CONFLICT (id) DO UPDATE SET
+        default_recipient_address = EXCLUDED.default_recipient_address,
+        updated_at = NOW()
+    `,
+    [defaultRecipientAddress]
   );
 }
 
@@ -901,20 +915,25 @@ router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write
   }
 
   const normalizedAddress = normalizeChainPayRecipient(chain, parsed.data.defaultRecipientAddress);
+  const previousConfig = await readChainPayConfig(chain);
   await upsertChainPayConfig(chain, normalizedAddress);
-
-  // Keep legacy Tron settings table in sync for /trust-tron/config readers.
   if (chain === "tron") {
-    await walletDb.query(
-      `
-        INSERT INTO trust_tron_settings (id, default_recipient_address, updated_at)
-        VALUES (1, $1, NOW())
-        ON CONFLICT (id) DO UPDATE SET
-          default_recipient_address = EXCLUDED.default_recipient_address,
-          updated_at = NOW()
-      `,
-      [normalizedAddress]
-    );
+    await syncLegacyTrustTronSetting(normalizedAddress);
+  }
+
+  let vercelSync:
+    | { enabled: boolean; synced: boolean; keys: string[]; targets: string[]; reason?: string }
+    | undefined;
+  try {
+    vercelSync = await syncChainRecipientToVercelEnv(chain, normalizedAddress);
+  } catch (vercelError) {
+    // Keep DB and Vercel aligned: revert DB changes if Vercel sync fails.
+    await upsertChainPayConfig(chain, previousConfig.defaultRecipientAddress);
+    if (chain === "tron") {
+      await syncLegacyTrustTronSetting(previousConfig.defaultRecipientAddress);
+    }
+    const reason = vercelError instanceof Error ? vercelError.message : String(vercelError);
+    throw new HttpError(`Default recipient saved rollback: Vercel env sync failed (${reason})`, StatusCodes.BAD_GATEWAY);
   }
 
   await logAdminAudit({
@@ -923,12 +942,13 @@ router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write
     action: "ADMIN_CHAIN_PAY_RECIPIENT_UPDATE",
     metadata: {
       chain,
-      defaultRecipientAddress: normalizedAddress
+      defaultRecipientAddress: normalizedAddress,
+      vercelSync
     }
   });
 
   const config = await readChainPayConfig(chain);
-  res.status(StatusCodes.OK).json(config);
+  res.status(StatusCodes.OK).json({ ...config, vercelSync });
 });
 
 router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
@@ -942,18 +962,21 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
   }
 
   const address = normalizeChainPayRecipient("tron", parsed.data.defaultRecipientAddress);
+  const previousConfig = await readChainPayConfig("tron");
   await upsertChainPayConfig("tron", address);
+  await syncLegacyTrustTronSetting(address);
 
-  await walletDb.query(
-    `
-      INSERT INTO trust_tron_settings (id, default_recipient_address, updated_at)
-      VALUES (1, $1, NOW())
-      ON CONFLICT (id) DO UPDATE SET
-        default_recipient_address = EXCLUDED.default_recipient_address,
-        updated_at = NOW()
-    `,
-    [address]
-  );
+  let vercelSync:
+    | { enabled: boolean; synced: boolean; keys: string[]; targets: string[]; reason?: string }
+    | undefined;
+  try {
+    vercelSync = await syncChainRecipientToVercelEnv("tron", address);
+  } catch (vercelError) {
+    await upsertChainPayConfig("tron", previousConfig.defaultRecipientAddress);
+    await syncLegacyTrustTronSetting(previousConfig.defaultRecipientAddress);
+    const reason = vercelError instanceof Error ? vercelError.message : String(vercelError);
+    throw new HttpError(`Default recipient saved rollback: Vercel env sync failed (${reason})`, StatusCodes.BAD_GATEWAY);
+  }
 
   const readBack = await walletDb.query<{ updated_at: Date }>(
     `SELECT updated_at FROM trust_tron_settings WHERE id = 1 LIMIT 1`
@@ -963,12 +986,13 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
     actorUserId: req.user.sub,
     actorRole: req.user.role,
     action: "ADMIN_TRUST_TRON_PAY_RECIPIENT_UPDATE",
-    metadata: { defaultRecipientAddress: address }
+    metadata: { defaultRecipientAddress: address, vercelSync }
   });
 
   res.status(StatusCodes.OK).json({
     defaultRecipientAddress: address,
-    updatedAt: readBack.rows[0]?.updated_at?.toISOString() ?? new Date().toISOString()
+    updatedAt: readBack.rows[0]?.updated_at?.toISOString() ?? new Date().toISOString(),
+    vercelSync
   });
 });
 

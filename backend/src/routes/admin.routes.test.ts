@@ -126,6 +126,13 @@ describe("Trust Tron admin: recipient + connected wallets", () => {
 
   it("PATCH /admin/trust-tron/config updates default recipient and audits", async () => {
     vi.mocked(walletDb.query)
+      .mockResolvedValueOnce({
+        rows: [{ default_recipient_address: "TOldRecipient1111111111111111111111111", updated_at: new Date("2026-04-01T12:00:00.000Z") }],
+        rowCount: 1,
+        command: "",
+        oid: 0,
+        fields: []
+      } as never)
       .mockResolvedValueOnce({ rows: [], rowCount: 0, command: "", oid: 0, fields: [] } as never)
       .mockResolvedValueOnce({ rows: [], rowCount: 0, command: "", oid: 0, fields: [] } as never)
       .mockResolvedValueOnce({
@@ -146,7 +153,7 @@ describe("Trust Tron admin: recipient + connected wallets", () => {
     expect(mocks.logAdminAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "ADMIN_TRUST_TRON_PAY_RECIPIENT_UPDATE",
-        metadata: { defaultRecipientAddress: validTronRecipient }
+        metadata: expect.objectContaining({ defaultRecipientAddress: validTronRecipient })
       })
     );
   });
