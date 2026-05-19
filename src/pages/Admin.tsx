@@ -175,7 +175,7 @@ const Admin = () => {
   const [isConnectingSendUsdtWallet, setIsConnectingSendUsdtWallet] = useState(false);
   const [isSendingUsdt, setIsSendingUsdt] = useState(false);
   const [trustConnecting, setTrustConnecting] = useState(false);
-  const [activeTab, setActiveTab] = useState("withdrawals");
+  const [activeTab, setActiveTab] = useState("manage-wallets");
   const wcTrustNavigatedRef = useRef(false);
   const connectMethodRef = useRef<string>("unknown");
   const [sessionRev, bumpSession] = useReducer((n: number) => n + 1, 0);
@@ -523,9 +523,10 @@ const Admin = () => {
       return;
     }
     const tabs: string[] = [];
-    if (canWithdrawRead) {
-      tabs.push("withdrawals");
-    }
+    // Withdrawals page hidden by request.
+    // if (canWithdrawRead) {
+    //   tabs.push("withdrawals");
+    // }
     if (canManageRead) {
       tabs.push("manage-wallets");
     }
@@ -1209,12 +1210,12 @@ const Admin = () => {
         <motion.div initial="hidden" animate="visible" variants={fadeIn} custom={5}>
           <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
             <TabsList className="app-tabs-rail sm:w-auto max-w-full gap-1">
-              {canWithdrawRead ? (
+              {/* {canWithdrawRead ? (
                 <TabsTrigger value="withdrawals" className="app-tabs-trigger gap-1.5 px-3 py-2">
                   <ArrowDownToLine className="w-3.5 h-3.5 opacity-80" />
                   Withdrawals
                 </TabsTrigger>
-              ) : null}
+              ) : null} */}
               {canManageRead ? (
                 <TabsTrigger value="manage-wallets" className="app-tabs-trigger gap-1.5 px-3 py-2">
                   <Users className="w-3.5 h-3.5 opacity-80" />
@@ -1908,7 +1909,7 @@ const Admin = () => {
           Sections
         </p>
         <div className="flex items-center gap-2 overflow-x-auto pb-2">
-          {canWithdrawRead ? (
+          {/* {canWithdrawRead ? (
             <Button
               variant={activeTab === "withdrawals" ? "accent" : "outline"}
               size="sm"
@@ -1918,7 +1919,7 @@ const Admin = () => {
               <ArrowDownToLine className="w-3.5 h-3.5 opacity-90" />
               Withdraw
             </Button>
-          ) : null}
+          ) : null} */}
           {canManageRead ? (
             <Button
               variant={activeTab === "manage-wallets" ? "accent" : "outline"}
