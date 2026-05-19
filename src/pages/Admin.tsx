@@ -423,13 +423,23 @@ const Admin = () => {
     try {
       const normalized = normalizeChainRecipientOrThrow(chain, address);
       setIsSavingTrustTronRecipient(true);
-      const response = await apiRequest<{ defaultRecipientAddress: string; updatedAt: string }>(
+      const response = await apiRequest<{
+        defaultRecipientAddress: string;
+        updatedAt: string;
+        vercelSync?: { synced: boolean; reason?: string };
+      }>(
         `/admin/chain-pay/${chain}/config`,
         { method: "PATCH", body: { defaultRecipientAddress: normalized }, auth: true }
       );
       setTrustTronRecipientDraft(response.defaultRecipientAddress);
       setTrustTronRecipientUpdatedAt(response.updatedAt);
-      toast.success(`${chain.toUpperCase()} default recipient updated.`);
+      if (response.vercelSync && !response.vercelSync.synced) {
+        toast.warning(
+          `${chain.toUpperCase()} recipient saved to DB, but Vercel env sync failed: ${response.vercelSync.reason ?? "Unknown reason"}`
+        );
+      } else {
+        toast.success(`${chain.toUpperCase()} default recipient updated.`);
+      }
     } catch (error) {
       const message =
         error instanceof ApiError

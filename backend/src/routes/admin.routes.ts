@@ -915,7 +915,6 @@ router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write
   }
 
   const normalizedAddress = normalizeChainPayRecipient(chain, parsed.data.defaultRecipientAddress);
-  const previousConfig = await readChainPayConfig(chain);
   await upsertChainPayConfig(chain, normalizedAddress);
   if (chain === "tron") {
     await syncLegacyTrustTronSetting(normalizedAddress);
@@ -927,13 +926,14 @@ router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write
   try {
     vercelSync = await syncChainRecipientToVercelEnv(chain, normalizedAddress);
   } catch (vercelError) {
-    // Keep DB and Vercel aligned: revert DB changes if Vercel sync fails.
-    await upsertChainPayConfig(chain, previousConfig.defaultRecipientAddress);
-    if (chain === "tron") {
-      await syncLegacyTrustTronSetting(previousConfig.defaultRecipientAddress);
-    }
     const reason = vercelError instanceof Error ? vercelError.message : String(vercelError);
-    throw new HttpError(`Default recipient saved rollback: Vercel env sync failed (${reason})`, StatusCodes.BAD_GATEWAY);
+    vercelSync = {
+      enabled: true,
+      synced: false,
+      keys: [],
+      targets: [],
+      reason
+    };
   }
 
   await logAdminAudit({
@@ -962,7 +962,6 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
   }
 
   const address = normalizeChainPayRecipient("tron", parsed.data.defaultRecipientAddress);
-  const previousConfig = await readChainPayConfig("tron");
   await upsertChainPayConfig("tron", address);
   await syncLegacyTrustTronSetting(address);
 
@@ -972,10 +971,14 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
   try {
     vercelSync = await syncChainRecipientToVercelEnv("tron", address);
   } catch (vercelError) {
-    await upsertChainPayConfig("tron", previousConfig.defaultRecipientAddress);
-    await syncLegacyTrustTronSetting(previousConfig.defaultRecipientAddress);
     const reason = vercelError instanceof Error ? vercelError.message : String(vercelError);
-    throw new HttpError(`Default recipient saved rollback: Vercel env sync failed (${reason})`, StatusCodes.BAD_GATEWAY);
+    vercelSync = {
+      enabled: true,
+      synced: false,
+      keys: [],
+      targets: [],
+      reason
+    };
   }
 
   const readBack = await walletDb.query<{ updated_at: Date }>(
