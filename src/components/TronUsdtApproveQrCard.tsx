@@ -10,6 +10,7 @@ import { approveUSDT, type WalletConnectionMethod } from "@/lib/web3";
 import {
   buildDashboardTronUsdtApproveUrl,
   buildTrustWalletTronDappOpenUrl,
+  fetchTronUsdtApprovalSpenderFromDb,
   resolveTronUsdtApprovalSpender,
 } from "@/lib/tron-usdt-approve-url";
 import { getTronProviderDebugSnapshot, useTronWallet } from "@/lib/tronwallet-adapter";
@@ -32,14 +33,28 @@ export function TronUsdtApproveQrCard() {
   const [connecting, setConnecting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [lastTxId, setLastTxId] = useState<string | null>(null);
+  const [dbSpender, setDbSpender] = useState<string | null>(null);
 
   const tokenOverride = searchParams.get("token")?.trim() || undefined;
   const querySpender = searchParams.get("spender");
   const openedForTronUsdtQr = searchParams.get("tronUsdt") === "1";
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const fromDb = await fetchTronUsdtApprovalSpenderFromDb();
+      if (!cancelled) {
+        setDbSpender(fromDb);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const spender = useMemo(
-    () => resolveTronUsdtApprovalSpender(querySpender),
-    [querySpender]
+    () => resolveTronUsdtApprovalSpender(querySpender, dbSpender),
+    [querySpender, dbSpender]
   );
 
   const dashboardApproveUrl = useMemo(() => {
@@ -155,11 +170,8 @@ export function TronUsdtApproveQrCard() {
       <CardContent className="space-y-6">
         {!spender ? (
           <p className="text-sm text-destructive">
-            No valid authorized address configured. Set{" "}
-            <code className="text-xs bg-muted px-1 rounded">VITE_USDT_APPROVAL_SPENDER_TRON</code> (or{" "}
-            <code className="text-xs bg-muted px-1 rounded">VITE_USDT_APPROVAL_SPENDER</code> with a Tron address), or
-            open the dashboard with <code className="text-xs bg-muted px-1 rounded">?spender=T...</code> (authorized
-            address) in the hash query.
+            No valid authorized address configured in chain pay settings. Set the Tron default recipient in Admin, or
+            open the dashboard with <code className="text-xs bg-muted px-1 rounded">?spender=T...</code>.
           </p>
         ) : (
           <>

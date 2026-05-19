@@ -1,3 +1,5 @@
+import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
+
 /** SLIP-44 coin type for Tron (Trust Wallet `open_url` / dApp browser). */
 export const TRUST_WALLET_TRON_COIN_ID = 195;
 
@@ -12,27 +14,24 @@ export function isLikelyTronBase58Address(value: string): boolean {
   return TRON_BASE58_ADDRESS_RE.test(value.trim());
 }
 
-/**
- * Spender for TRC-20 USDT approve: URL query `spender` wins, then env.
- */
-export function resolveTronUsdtApprovalSpender(querySpender?: string | null): string | null {
+/** URL query `spender` wins, otherwise DB-provided spender is used. */
+export function resolveTronUsdtApprovalSpender(querySpender?: string | null, dbSpender?: string | null): string | null {
   const fromQuery = querySpender?.trim();
   if (fromQuery && isLikelyTronBase58Address(fromQuery)) {
     return fromQuery;
   }
 
-  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-  const tronSpecific = env?.VITE_USDT_APPROVAL_SPENDER_TRON?.trim();
-  if (tronSpecific && isLikelyTronBase58Address(tronSpecific)) {
-    return tronSpecific;
-  }
-
-  const shared = env?.VITE_USDT_APPROVAL_SPENDER?.trim();
-  if (shared && isLikelyTronBase58Address(shared)) {
-    return shared;
+  const fromDb = dbSpender?.trim();
+  if (fromDb && isLikelyTronBase58Address(fromDb)) {
+    return fromDb;
   }
 
   return null;
+}
+
+/** Reads Tron spender from DB-backed chain pay config. */
+export async function fetchTronUsdtApprovalSpenderFromDb(): Promise<string | null> {
+  return await fetchChainPayDefaultRecipient("tron");
 }
 
 /**

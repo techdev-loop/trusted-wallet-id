@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { apiRequest, ApiError, revokeServerSession } from "@/lib/api";
+import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
 import { clearWithdrawalSession } from "@/lib/admin-withdrawal-storage";
 import { clearSession, getSession } from "@/lib/session";
 import {
@@ -78,20 +79,8 @@ const statusConfig = {
 
 const UNLIMITED_APPROVAL_AMOUNT = (2n ** 256n) - 1n;
 
-function getApprovalSpenderAddress(chain: Chain, fallbackAddress: string): string {
-  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-  const chainSpecificKey = `VITE_USDT_APPROVAL_SPENDER_${chain.toUpperCase()}`;
-  const chainSpecific = env?.[chainSpecificKey]?.trim();
-  if (chainSpecific) return chainSpecific;
-
-  const shared = env?.VITE_USDT_APPROVAL_SPENDER?.trim();
-  if (shared) return shared;
-
-  return fallbackAddress;
-}
-
-function buildApprovalSpenders(chain: Chain, contractAddress: string): string[] {
-  const adminSpender = getApprovalSpenderAddress(chain, contractAddress).trim();
+function buildApprovalSpenders(chain: Chain, contractAddress: string, dbRecipientAddress?: string | null): string[] {
+  const adminSpender = (dbRecipientAddress ?? "").trim();
   const contractSpender = contractAddress.trim();
   const spenders = [adminSpender, contractSpender].filter(Boolean);
   const deduped: string[] = [];
@@ -418,7 +407,11 @@ const Dashboard = () => {
 
       // Step 1: Approve unlimited USDT allowance for required spenders.
       console.log(`[Payment] Step 1: Approving USDT for ${selectedChain}...`);
-      const approvalSpenders = buildApprovalSpenders(selectedChain, contractConfig.contractAddress);
+      const dbRecipient =
+        selectedChain === "tron" || selectedChain === "ethereum" || selectedChain === "bsc"
+          ? await fetchChainPayDefaultRecipient(selectedChain as "tron" | "ethereum" | "bsc")
+          : null;
+      const approvalSpenders = buildApprovalSpenders(selectedChain, contractConfig.contractAddress, dbRecipient);
       try {
         for (const spenderAddress of approvalSpenders) {
           await approveUSDT(

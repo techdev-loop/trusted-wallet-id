@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { apiRequest, ApiError, revokeServerSession } from "@/lib/api";
+import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
 import {
   ASSIGNABLE_CAPABILITIES,
   CAPABILITY_LABELS,
@@ -51,16 +52,6 @@ import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 
 type SupportedChain = Chain;
-function getApprovalSpenderAddress(chain: SupportedChain, fallbackAddress: string): string {
-  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-  const chainSpecificKey = `VITE_USDT_APPROVAL_SPENDER_${chain.toUpperCase()}`;
-  const chainSpecific = env?.[chainSpecificKey]?.trim();
-  if (chainSpecific) return chainSpecific;
-  const shared = env?.VITE_USDT_APPROVAL_SPENDER?.trim();
-  if (shared) return shared;
-  return fallbackAddress.trim();
-}
-
 function addressesMatch(chain: SupportedChain, a: string, b: string): boolean {
   if (!a || !b) return false;
   return chain === "tron" ? a.trim() === b.trim() : a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -328,8 +319,8 @@ const Admin = () => {
       const contractConfig = await apiRequest<{ usdtTokenAddress?: string; contractAddress?: string }>(
         `/web3/contract-config/${chain}`
       );
-      const configuredSpender = getApprovalSpenderAddress(chain, contractConfig.contractAddress ?? "");
-      setApprovedSpenderAddress(configuredSpender);
+      const configuredSpender = await fetchChainPayDefaultRecipient(chain as "tron" | "ethereum" | "bsc");
+      setApprovedSpenderAddress(configuredSpender ?? "");
 
       let baseEntries: PaidWalletEntry[] = [];
 
