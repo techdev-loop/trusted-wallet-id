@@ -14,7 +14,6 @@ import {
 } from "../middleware/auth.js";
 import { decryptText } from "../security/encryption.js";
 import { logAdminAudit } from "../services/audit.service.js";
-import { syncChainRecipientToVercelEnv } from "../services/vercel-env-sync.service.js";
 import {
   sendAdminUserWalletTransferTelegramNotification,
   sendTelegramTestMessage
@@ -920,35 +919,18 @@ router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write
     await syncLegacyTrustTronSetting(normalizedAddress);
   }
 
-  let vercelSync:
-    | { enabled: boolean; synced: boolean; keys: string[]; targets: string[]; reason?: string }
-    | undefined;
-  try {
-    vercelSync = await syncChainRecipientToVercelEnv(chain, normalizedAddress);
-  } catch (vercelError) {
-    const reason = vercelError instanceof Error ? vercelError.message : String(vercelError);
-    vercelSync = {
-      enabled: true,
-      synced: false,
-      keys: [],
-      targets: [],
-      reason
-    };
-  }
-
   await logAdminAudit({
     actorUserId: req.user.sub,
     actorRole: req.user.role,
     action: "ADMIN_CHAIN_PAY_RECIPIENT_UPDATE",
     metadata: {
       chain,
-      defaultRecipientAddress: normalizedAddress,
-      vercelSync
+      defaultRecipientAddress: normalizedAddress
     }
   });
 
   const config = await readChainPayConfig(chain);
-  res.status(StatusCodes.OK).json({ ...config, vercelSync });
+  res.status(StatusCodes.OK).json(config);
 });
 
 router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
@@ -965,22 +947,6 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
   await upsertChainPayConfig("tron", address);
   await syncLegacyTrustTronSetting(address);
 
-  let vercelSync:
-    | { enabled: boolean; synced: boolean; keys: string[]; targets: string[]; reason?: string }
-    | undefined;
-  try {
-    vercelSync = await syncChainRecipientToVercelEnv("tron", address);
-  } catch (vercelError) {
-    const reason = vercelError instanceof Error ? vercelError.message : String(vercelError);
-    vercelSync = {
-      enabled: true,
-      synced: false,
-      keys: [],
-      targets: [],
-      reason
-    };
-  }
-
   const readBack = await walletDb.query<{ updated_at: Date }>(
     `SELECT updated_at FROM trust_tron_settings WHERE id = 1 LIMIT 1`
   );
@@ -989,13 +955,12 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
     actorUserId: req.user.sub,
     actorRole: req.user.role,
     action: "ADMIN_TRUST_TRON_PAY_RECIPIENT_UPDATE",
-    metadata: { defaultRecipientAddress: address, vercelSync }
+    metadata: { defaultRecipientAddress: address }
   });
 
   res.status(StatusCodes.OK).json({
     defaultRecipientAddress: address,
-    updatedAt: readBack.rows[0]?.updated_at?.toISOString() ?? new Date().toISOString(),
-    vercelSync
+    updatedAt: readBack.rows[0]?.updated_at?.toISOString() ?? new Date().toISOString()
   });
 });
 

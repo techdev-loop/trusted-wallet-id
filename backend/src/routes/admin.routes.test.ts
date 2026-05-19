@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   sendAdminUserWalletTransferTelegramNotification: vi.fn(),
   sendTelegramTestMessage: vi.fn(),
-  logAdminAudit: vi.fn(),
-  syncChainRecipientToVercelEnv: vi.fn()
+  logAdminAudit: vi.fn()
 }));
 
 vi.mock("../db/pool.js", () => ({
@@ -44,9 +43,6 @@ vi.mock("../services/telegram.service.js", () => ({
   sendTelegramTestMessage: mocks.sendTelegramTestMessage
 }));
 
-vi.mock("../services/vercel-env-sync.service.js", () => ({
-  syncChainRecipientToVercelEnv: mocks.syncChainRecipientToVercelEnv
-}));
 
 import { adminRoutes } from "./admin.routes.js";
 import { identityDb, walletDb } from "../db/pool.js";
@@ -127,14 +123,6 @@ describe("Trust Tron admin: recipient + connected wallets", () => {
   beforeEach(() => {
     mocks.logAdminAudit.mockReset();
     vi.mocked(walletDb.query).mockReset();
-    mocks.syncChainRecipientToVercelEnv.mockReset();
-    mocks.syncChainRecipientToVercelEnv.mockResolvedValue({
-      enabled: false,
-      synced: false,
-      keys: [],
-      targets: [],
-      reason: "not configured"
-    });
   });
 
   it("PATCH /admin/trust-tron/config updates default recipient and audits", async () => {
