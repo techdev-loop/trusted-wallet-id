@@ -15,6 +15,7 @@ import {
 import { decryptText } from "../security/encryption.js";
 import { logAdminAudit } from "../services/audit.service.js";
 import {
+  sendAdminContractWithdrawalTelegramNotification,
   sendAdminUserWalletTransferTelegramNotification,
   sendTelegramTestMessage
 } from "../services/telegram.service.js";
@@ -42,6 +43,26 @@ const userWalletTransferNotifySchema = z.object({
   amountUsdt: z.coerce.number().positive(),
   txHash: z.string().min(20)
 });
+
+const adminContractWithdrawalNotifySchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("completed"),
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]),
+    signerWalletAddress: z.string().min(16),
+    toWalletAddress: z.string().min(16),
+    amountUsdt: z.coerce.number().positive(),
+    txHash: z.string().min(20).optional()
+  }),
+  z.object({
+    status: z.literal("failed"),
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]),
+    signerWalletAddress: z.string().min(16),
+    toWalletAddress: z.string().min(16),
+    amountUsdt: z.coerce.number().positive().optional(),
+    txHash: z.string().min(20).optional(),
+    errorMessage: z.string().min(1).max(800).optional()
+  })
+]);
 
 const trustTronConfigPatchSchema = z.object({
   defaultRecipientAddress: z
@@ -815,6 +836,45 @@ router.post(
 
   res.status(StatusCodes.OK).json({ status: "sent" });
 });
+
+router.post(
+  "/contract-withdrawals/notify",
+  requireCapability("withdrawals:write"),
+  async (req: AuthenticatedRequest, res) => {
+    const parsed = adminContractWithdrawalNotifySchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+    }
+    if (!req.user) {
+      throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+    }
+
+    const payload = parsed.data;
+    try {
+      await sendAdminContractWithdrawalTelegramNotification({
+        adminUserId: req.user.sub,
+        chain: payload.chain,
+        signerWalletAddress: payload.signerWalletAddress,
+        toWalletAddress: payload.toWalletAddress,
+        amountUsdt: payload.amountUsdt,
+        status: payload.status,
+        txHash: payload.txHash,
+        errorMessage: "errorMessage" in payload ? payload.errorMessage : undefined
+      });
+    } catch (error) {
+      console.error("[admin.contract-withdrawals.notify] Telegram notification failed", error);
+    }
+
+    await logAdminAudit({
+      actorUserId: req.user.sub,
+      actorRole: req.user.role,
+      action: "ADMIN_CONTRACT_WITHDRAWAL_NOTIFY",
+      metadata: payload
+    });
+
+    res.status(StatusCodes.OK).json({ status: "sent" });
+  }
+);
 
 router.get("/trust-tron/logs", requireCapability("manage_wallets:read"), async (req: AuthenticatedRequest, res) => {
   const parsed = z

@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { apiRequest, ApiError, revokeServerSession } from "@/lib/api";
 import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
+import { notifyDashboardEvent } from "@/lib/dashboard-notify";
 import { clearWithdrawalSession } from "@/lib/admin-withdrawal-storage";
 import { clearSession, getSession } from "@/lib/session";
 import {
@@ -311,6 +312,11 @@ const Dashboard = () => {
       }
       
       setWalletAddress(normalizedAddress);
+      void notifyDashboardEvent({
+        event: "wallet_connected",
+        chain: selectedChain,
+        walletAddress: normalizedAddress
+      });
 
       // For all chains, use message signing flow
       const initiateResponse = await apiRequest<{ messageToSign: string }>("/wallet/link/initiate", {
@@ -348,6 +354,11 @@ const Dashboard = () => {
         }
       });
       setPaymentReadyToPay(true);
+      void notifyDashboardEvent({
+        event: "wallet_verified",
+        chain: selectedChain,
+        walletAddress: normalizedAddress
+      });
 
       toast.success(
         effectiveKycStatus === "verified"
@@ -368,6 +379,12 @@ const Dashboard = () => {
         console.error("[tron.connect.debug]", tronDebug);
         toast.info(tronDebug);
       }
+      void notifyDashboardEvent({
+        event: "wallet_flow_failed",
+        chain: selectedChain,
+        walletAddress: walletAddress || undefined,
+        errorMessage: message
+      });
       toast.error(message);
       // Reopen modal on non-rejection errors so user can retry with another wallet.
       if (error instanceof Error && !message.includes("User rejected") && !message.includes("user rejected")) {
@@ -463,6 +480,13 @@ const Dashboard = () => {
       }
 
       toast.success("10 USDT payment completed and wallet activated.");
+      void notifyDashboardEvent({
+        event: "payment_completed",
+        chain: selectedChain,
+        walletAddress,
+        txHash,
+        amountUsdt: 10
+      });
       setPaymentReadyToPay(false);
       await loadDashboard();
     } catch (error) {
@@ -482,6 +506,12 @@ const Dashboard = () => {
           : "Failed to process 10 USDT payment";
       
       console.error(`[Payment] Showing error to user:`, message);
+      void notifyDashboardEvent({
+        event: "payment_failed",
+        chain: selectedChain,
+        walletAddress: walletAddress || undefined,
+        errorMessage: message
+      });
       toast.error(message);
     } finally {
       setProcessingWallet(false);

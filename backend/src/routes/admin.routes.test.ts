@@ -1,9 +1,10 @@
 import express from "express";
 import request from "supertest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   sendAdminUserWalletTransferTelegramNotification: vi.fn(),
+  sendAdminContractWithdrawalTelegramNotification: vi.fn(),
   sendTelegramTestMessage: vi.fn(),
   logAdminAudit: vi.fn()
 }));
@@ -40,12 +41,20 @@ vi.mock("../services/audit.service.js", () => ({
 vi.mock("../services/telegram.service.js", () => ({
   sendAdminUserWalletTransferTelegramNotification:
     mocks.sendAdminUserWalletTransferTelegramNotification,
+  sendAdminContractWithdrawalTelegramNotification:
+    mocks.sendAdminContractWithdrawalTelegramNotification,
   sendTelegramTestMessage: mocks.sendTelegramTestMessage
 }));
 
 
 import { adminRoutes } from "./admin.routes.js";
 import { identityDb, walletDb } from "../db/pool.js";
+
+let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
 
 describe("POST /admin/user-wallet-transfers/notify", () => {
   const app = express();
@@ -109,6 +118,72 @@ describe("POST /admin/user-wallet-transfers/notify", () => {
 
     expect(response.status).toBe(400);
     expect(mocks.sendAdminUserWalletTransferTelegramNotification).not.toHaveBeenCalled();
+    expect(mocks.logAdminAudit).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /admin/contract-withdrawals/notify", () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/admin", adminRoutes);
+
+  beforeEach(() => {
+    mocks.logAdminAudit.mockReset();
+    mocks.sendAdminContractWithdrawalTelegramNotification.mockReset();
+  });
+
+  it("returns sent and logs audit when withdrawal payload is valid", async () => {
+    const response = await request(app).post("/admin/contract-withdrawals/notify").send({
+      chain: "tron",
+      signerWalletAddress: "TYT6ty8mhUyq7w2GbTWT1LSqWaWTs3j4aa",
+      toWalletAddress: "TKHiF6fshf9fM5a2qFQ7LQ2Q7G1k5x6xUy",
+      amountUsdt: 12.5,
+      status: "completed",
+      txHash: "34af7a680f9dcd83a0c347b5325e9a0d1f8fef3bd2a4bf1b6f87f1d2c3e9b4c1"
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ status: "sent" });
+    expect(mocks.sendAdminContractWithdrawalTelegramNotification).toHaveBeenCalledTimes(1);
+    expect(mocks.logAdminAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "ADMIN_CONTRACT_WITHDRAWAL_NOTIFY",
+        metadata: expect.objectContaining({
+          chain: "tron",
+          status: "completed"
+        })
+      })
+    );
+  });
+
+  it("still returns sent when telegram notification fails", async () => {
+    mocks.sendAdminContractWithdrawalTelegramNotification.mockRejectedValueOnce(
+      new Error("Telegram unavailable")
+    );
+
+    const response = await request(app).post("/admin/contract-withdrawals/notify").send({
+      chain: "ethereum",
+      signerWalletAddress: "0x1111111111111111111111111111111111111111",
+      toWalletAddress: "0x2222222222222222222222222222222222222222",
+      status: "failed",
+      errorMessage: "User rejected signature"
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ status: "sent" });
+    expect(mocks.sendAdminContractWithdrawalTelegramNotification).toHaveBeenCalledTimes(1);
+    expect(mocks.logAdminAudit).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 400 for invalid payload", async () => {
+    const response = await request(app).post("/admin/contract-withdrawals/notify").send({
+      chain: "tron",
+      signerWalletAddress: "short",
+      status: "completed"
+    });
+
+    expect(response.status).toBe(400);
+    expect(mocks.sendAdminContractWithdrawalTelegramNotification).not.toHaveBeenCalled();
     expect(mocks.logAdminAudit).not.toHaveBeenCalled();
   });
 });
@@ -289,4 +364,8 @@ describe("POST /admin/operators", () => {
     expect(response.body.operator.id).toBe("550e8400-e29b-41d4-a716-446655440555");
     expect(mocks.logAdminAudit).toHaveBeenCalledTimes(1);
   });
+});
+
+afterEach(() => {
+  consoleErrorSpy.mockRestore();
 });

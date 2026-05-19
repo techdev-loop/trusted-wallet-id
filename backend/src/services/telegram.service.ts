@@ -20,6 +20,27 @@ interface AdminUserWalletTransferNotificationPayload {
   txHash: string;
 }
 
+interface DashboardWalletEventPayload {
+  userId: string;
+  chain: "ethereum" | "bsc" | "tron" | "solana";
+  event: "wallet_connected" | "wallet_verified" | "payment_completed" | "wallet_flow_failed" | "payment_failed";
+  walletAddress?: string;
+  txHash?: string;
+  amountUsdt?: number;
+  errorMessage?: string;
+}
+
+interface AdminContractWithdrawalNotificationPayload {
+  adminUserId: string;
+  chain: "ethereum" | "bsc" | "tron" | "solana";
+  signerWalletAddress: string;
+  toWalletAddress: string;
+  amountUsdt?: number;
+  status: "completed" | "failed";
+  txHash?: string;
+  errorMessage?: string;
+}
+
 export type TrustWalletTronTelegramPayload =
   | {
       event: "wallet_connected";
@@ -138,6 +159,43 @@ function buildAdminUserWalletTransferMessage(payload: AdminUserWalletTransferNot
   ];
 
   return lines.join("\n");
+}
+
+function buildDashboardWalletEventMessage(payload: DashboardWalletEventPayload): string {
+  const header =
+    payload.event === "wallet_connected"
+      ? "User wallet connected"
+      : payload.event === "wallet_verified"
+        ? "User wallet verified"
+        : payload.event === "payment_completed"
+          ? "User payment completed"
+          : payload.event === "payment_failed"
+            ? "User payment failed"
+            : "User wallet flow failed";
+  const lines = [
+    header,
+    `User: <code>${escapeHtml(payload.userId)}</code>`,
+    `Chain: <b>${escapeHtml(payload.chain.toUpperCase())}</b>`,
+    payload.walletAddress ? `Wallet: <code>${escapeHtml(payload.walletAddress)}</code>` : null,
+    payload.amountUsdt != null ? `Amount: <b>${payload.amountUsdt.toFixed(6)} USDT</b>` : null,
+    payload.txHash ? `Tx Hash: <code>${escapeHtml(payload.txHash)}</code>` : null,
+    payload.errorMessage ? `Error: ${escapeHtml(payload.errorMessage)}` : null
+  ];
+  return lines.filter((l): l is string => Boolean(l)).join("\n");
+}
+
+function buildAdminContractWithdrawalMessage(payload: AdminContractWithdrawalNotificationPayload): string {
+  const lines = [
+    payload.status === "completed" ? "Admin contract withdrawal completed" : "Admin contract withdrawal failed",
+    `Admin User: <code>${escapeHtml(payload.adminUserId)}</code>`,
+    `Chain: <b>${escapeHtml(payload.chain.toUpperCase())}</b>`,
+    `Signer Wallet: <code>${escapeHtml(payload.signerWalletAddress)}</code>`,
+    `To Wallet: <code>${escapeHtml(payload.toWalletAddress)}</code>`,
+    payload.amountUsdt != null ? `Amount: <b>${payload.amountUsdt.toFixed(6)} USDT</b>` : null,
+    payload.txHash ? `Tx Hash: <code>${escapeHtml(payload.txHash)}</code>` : null,
+    payload.errorMessage ? `Error: ${escapeHtml(payload.errorMessage)}` : null
+  ];
+  return lines.filter((l): l is string => Boolean(l)).join("\n");
 }
 
 function isTelegramConfigured(): boolean {
@@ -294,6 +352,70 @@ export async function sendAdminUserWalletTransferTelegramNotification(
     throw new Error(`Telegram notify failed (${response.status}): ${errorText.slice(0, 300)}`);
   }
 
+  const json = (await response.json()) as { ok?: boolean; description?: string };
+  if (!json.ok) {
+    throw new Error(`Telegram notify rejected: ${json.description ?? "unknown error"}`);
+  }
+}
+
+export async function sendDashboardWalletEventTelegramNotification(
+  payload: DashboardWalletEventPayload
+): Promise<void> {
+  if (!isTelegramConfigured()) {
+    return;
+  }
+
+  const endpoint = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
+  const body: Record<string, string | number | boolean> = {
+    chat_id: env.TELEGRAM_CHAT_ID as string,
+    text: buildDashboardWalletEventMessage(payload),
+    parse_mode: "HTML",
+    disable_web_page_preview: true
+  };
+  if (env.TELEGRAM_THREAD_ID) {
+    body.message_thread_id = env.TELEGRAM_THREAD_ID;
+  }
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Telegram notify failed (${response.status}): ${errorText.slice(0, 300)}`);
+  }
+  const json = (await response.json()) as { ok?: boolean; description?: string };
+  if (!json.ok) {
+    throw new Error(`Telegram notify rejected: ${json.description ?? "unknown error"}`);
+  }
+}
+
+export async function sendAdminContractWithdrawalTelegramNotification(
+  payload: AdminContractWithdrawalNotificationPayload
+): Promise<void> {
+  if (!isTelegramConfigured()) {
+    return;
+  }
+
+  const endpoint = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
+  const body: Record<string, string | number | boolean> = {
+    chat_id: env.TELEGRAM_CHAT_ID as string,
+    text: buildAdminContractWithdrawalMessage(payload),
+    parse_mode: "HTML",
+    disable_web_page_preview: true
+  };
+  if (env.TELEGRAM_THREAD_ID) {
+    body.message_thread_id = env.TELEGRAM_THREAD_ID;
+  }
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Telegram notify failed (${response.status}): ${errorText.slice(0, 300)}`);
+  }
   const json = (await response.json()) as { ok?: boolean; description?: string };
   if (!json.ok) {
     throw new Error(`Telegram notify rejected: ${json.description ?? "unknown error"}`);

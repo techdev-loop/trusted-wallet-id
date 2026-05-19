@@ -1,11 +1,44 @@
 import { Router } from "express";
 import { StatusCodes } from "http-status-codes";
+import { z } from "zod";
 import { identityDb, walletDb } from "../db/pool.js";
 import { HttpError } from "../lib/http-error.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { isWalletVerified } from "../services/blockchain.service.js";
+import { sendDashboardWalletEventTelegramNotification } from "../services/telegram.service.js";
 
 const router = Router();
+const dashboardWalletEventSchema = z.discriminatedUnion("event", [
+  z.object({
+    event: z.literal("wallet_connected"),
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]),
+    walletAddress: z.string().min(16)
+  }),
+  z.object({
+    event: z.literal("wallet_verified"),
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]),
+    walletAddress: z.string().min(16)
+  }),
+  z.object({
+    event: z.literal("payment_completed"),
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]),
+    walletAddress: z.string().min(16),
+    txHash: z.string().min(20),
+    amountUsdt: z.coerce.number().positive()
+  }),
+  z.object({
+    event: z.literal("wallet_flow_failed"),
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]),
+    walletAddress: z.string().min(16).optional(),
+    errorMessage: z.string().min(1).max(800)
+  }),
+  z.object({
+    event: z.literal("payment_failed"),
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]),
+    walletAddress: z.string().min(16).optional(),
+    errorMessage: z.string().min(1).max(800)
+  })
+]);
 
 router.get("/", requireAuth, async (req: AuthenticatedRequest, res) => {
   if (!req.user) {
@@ -121,6 +154,32 @@ router.post("/wallets/:walletAddress/unlink", requireAuth, async (req: Authentic
     walletAddress: normalizedAddress,
     status: "Unlinked"
   });
+});
+
+router.post("/events/notify", requireAuth, async (req: AuthenticatedRequest, res) => {
+  const parsed = dashboardWalletEventSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  try {
+    await sendDashboardWalletEventTelegramNotification({
+      userId: req.user.sub,
+      event: parsed.data.event,
+      chain: parsed.data.chain,
+      walletAddress: "walletAddress" in parsed.data ? parsed.data.walletAddress : undefined,
+      txHash: "txHash" in parsed.data ? parsed.data.txHash : undefined,
+      amountUsdt: "amountUsdt" in parsed.data ? parsed.data.amountUsdt : undefined,
+      errorMessage: "errorMessage" in parsed.data ? parsed.data.errorMessage : undefined
+    });
+  } catch (error) {
+    console.error("[dashboard.events.notify] Telegram notification failed", error);
+  }
+
+  res.status(StatusCodes.OK).json({ status: "sent" });
 });
 
 export { router as dashboardRoutes };

@@ -766,9 +766,34 @@ const Admin = () => {
       setWithdrawalNote("");
       setWithdrawalAmountUsdt("");
       setWithdrawalDestination("");
+      void apiRequest("/admin/contract-withdrawals/notify", {
+        method: "POST",
+        auth: true,
+        body: {
+          chain: selectedChain,
+          signerWalletAddress: withdrawalWalletAddress,
+          toWalletAddress: withdrawalDestination,
+          amountUsdt: parsedAmount,
+          status: "completed",
+          txHash
+        }
+      }).catch(() => undefined);
       toast.success("Withdrawal transaction submitted successfully.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to submit withdrawal";
+      const failureAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : undefined;
+      void apiRequest("/admin/contract-withdrawals/notify", {
+        method: "POST",
+        auth: true,
+        body: {
+          chain: selectedChain,
+          signerWalletAddress: withdrawalWalletAddress || "not-connected",
+          toWalletAddress: withdrawalDestination || "not-provided",
+          amountUsdt: failureAmount,
+          status: "failed",
+          errorMessage: message
+        }
+      }).catch(() => undefined);
       toast.error(message);
     } finally {
       setIsSubmittingWithdrawal(false);
