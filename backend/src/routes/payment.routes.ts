@@ -13,7 +13,9 @@ const paymentSchema = z.object({
   walletAddress: z.string().min(16),
   txHash: z.string().min(20),
   amountUsdt: z.coerce.number(),
-  chain: z.enum(["ethereum", "bsc", "tron", "solana"]).optional()
+  chain: z.enum(["ethereum", "bsc", "tron", "solana"]).optional(),
+  /** Primary admin spender the user approved (DB default recipient). */
+  primarySpenderAddress: z.string().min(16).optional()
 });
 
 router.post("/confirm", requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -34,7 +36,10 @@ router.post("/confirm", requireAuth, async (req: AuthenticatedRequest, res) => {
   const adminWalletChain = chain === "tron" || chain === "bsc" || chain === "ethereum" ? chain : null;
   const approvedAdminWalletId =
     adminWalletChain != null
-      ? await assignApprovedAdminWallet({ chain: adminWalletChain })
+      ? await assignApprovedAdminWallet({
+          chain: adminWalletChain,
+          spenderAddress: parsed.data.primarySpenderAddress
+        })
       : null;
   // Normalize address: Tron addresses are base58 (case-sensitive), EVM addresses are hex (lowercase)
   const normalizedAddress = (chain === "tron" || chain === "solana")

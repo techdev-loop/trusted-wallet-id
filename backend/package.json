@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "db:init": "tsx src/scripts/init-db.ts",
     "db:migrate": "tsx src/scripts/init-db.ts",
+    "db:verify-admin-wallets": "tsx src/scripts/verify-admin-wallets.ts",
     "admin:bootstrap": "tsx src/scripts/bootstrap-admin.ts",
     "admin:demote": "tsx src/scripts/demote-admin.ts",
     "admin:set-role": "tsx src/scripts/set-role.ts",

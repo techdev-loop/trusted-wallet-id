@@ -6,6 +6,7 @@ import { z } from "zod";
 import { identityDb, walletDb } from "../db/pool.js";
 import { HttpError } from "../lib/http-error.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.js";
+import { recordWalletLinkApproval } from "../services/admin-wallets.service.js";
 
 const initiateSchema = z.object({
   walletAddress: z.string().min(16),
@@ -16,6 +17,13 @@ const confirmSchema = z.object({
   walletAddress: z.string().min(16),
   signature: z.string().min(16),
   chain: z.enum(["ethereum", "bsc", "tron", "solana"]).optional()
+});
+
+const recordApprovalSchema = z.object({
+  walletAddress: z.string().min(16),
+  chain: z.enum(["ethereum", "bsc", "tron"]),
+  spenderAddress: z.string().min(16),
+  approveTxHash: z.string().min(8).optional()
 });
 
 const router = Router();
@@ -191,6 +199,31 @@ router.post("/link/confirm", requireAuth, async (req: AuthenticatedRequest, res)
       nextLinkStatus === "active"
         ? "Wallet linked successfully"
         : "Wallet linked. It will become active once identity verification is approved."
+  });
+});
+
+router.post("/link/record-approval", requireAuth, async (req: AuthenticatedRequest, res) => {
+  const parsed = recordApprovalSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const result = await recordWalletLinkApproval({
+    userId: req.user.sub,
+    chain: parsed.data.chain,
+    walletAddress: parsed.data.walletAddress,
+    spenderAddress: parsed.data.spenderAddress
+  });
+
+  res.status(StatusCodes.OK).json({
+    walletAddress: result.walletAddress,
+    chain: parsed.data.chain,
+    spenderAddress: parsed.data.spenderAddress,
+    approvedAdminWalletId: result.adminWalletId,
+    approveTxHash: parsed.data.approveTxHash ?? null
   });
 });
 

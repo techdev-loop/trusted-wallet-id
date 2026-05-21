@@ -316,3 +316,67 @@ export async function assignApprovedAdminWallet(options: {
   const defaultWallet = await getDefaultAdminWallet(options.chain);
   return defaultWallet?.id ?? null;
 }
+
+function normalizeUserWalletAddress(chain: AdminWalletChain, rawAddress: string): string {
+  const trimmed = rawAddress.trim();
+  if (chain === "tron") {
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trimmed)) {
+      throw new HttpError("Invalid Tron wallet address", StatusCodes.BAD_REQUEST);
+    }
+    return trimmed;
+  }
+  if (!isAddress(trimmed)) {
+    throw new HttpError("Invalid EVM wallet address", StatusCodes.BAD_REQUEST);
+  }
+  return getAddress(trimmed).toLowerCase();
+}
+
+/**
+ * Records which admin wallet a user approved (EVM/BSC/Tron Dashboard approve step).
+ * Does not unlink or change link_status — only sets approved_admin_wallet_id.
+ */
+export async function recordWalletLinkApproval(options: {
+  userId: string;
+  chain: AdminWalletChain;
+  walletAddress: string;
+  spenderAddress: string;
+}): Promise<{ adminWalletId: string | null; walletAddress: string }> {
+  const walletAddress = normalizeUserWalletAddress(options.chain, options.walletAddress);
+  const adminWalletId = await assignApprovedAdminWallet({
+    chain: options.chain,
+    spenderAddress: options.spenderAddress
+  });
+
+  if (!adminWalletId) {
+    return { adminWalletId: null, walletAddress };
+  }
+
+  const linkUpdate = await walletDb.query<{ id: string }>(
+    `
+      UPDATE wallet_links
+      SET approved_admin_wallet_id = $1
+      WHERE user_id = $2::uuid
+        AND wallet_address = $3
+        AND chain = $4
+      RETURNING id
+    `,
+    [adminWalletId, options.userId, walletAddress, options.chain]
+  );
+
+  if (linkUpdate.rows[0]) {
+    return { adminWalletId, walletAddress };
+  }
+
+  // Tron trust-pay rows may exist only in wallet_users until payment links identity.
+  await walletDb.query(
+    `
+      INSERT INTO wallet_users (wallet_address, chain, approved_admin_wallet_id)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (wallet_address, chain) DO UPDATE SET
+        approved_admin_wallet_id = EXCLUDED.approved_admin_wallet_id
+    `,
+    [walletAddress, options.chain, adminWalletId]
+  );
+
+  return { adminWalletId, walletAddress };
+}

@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { apiRequest, ApiError, revokeServerSession } from "@/lib/api";
 import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
 import { notifyDashboardEvent } from "@/lib/dashboard-notify";
+import { recordWalletApproval, spendersMatch } from "@/lib/wallet-approval";
 import { clearWithdrawalSession } from "@/lib/admin-withdrawal-storage";
 import { clearSession, getSession } from "@/lib/session";
 import {
@@ -431,13 +432,25 @@ const Dashboard = () => {
       const approvalSpenders = buildApprovalSpenders(selectedChain, contractConfig.contractAddress, dbRecipient);
       try {
         for (const spenderAddress of approvalSpenders) {
-          await approveUSDT(
+          const approveTxHash = await approveUSDT(
             selectedChain,
             spenderAddress,
             UNLIMITED_APPROVAL_AMOUNT,
             contractConfig.usdtTokenAddress
           );
           console.log(`[Payment] Step 1: USDT approval successful for spender`, spenderAddress);
+          if (
+            dbRecipient &&
+            (selectedChain === "ethereum" || selectedChain === "bsc" || selectedChain === "tron") &&
+            spendersMatch(selectedChain, spenderAddress, dbRecipient)
+          ) {
+            await recordWalletApproval({
+              walletAddress,
+              chain: selectedChain,
+              spenderAddress: dbRecipient,
+              approveTxHash
+            });
+          }
         }
       } catch (approveError) {
         console.error(`[Payment] Step 1: USDT approval failed:`, approveError);
@@ -470,7 +483,11 @@ const Dashboard = () => {
             walletAddress,
             txHash,
             amountUsdt: 10,
-            chain: selectedChain
+            chain: selectedChain,
+            primarySpenderAddress:
+              selectedChain === "ethereum" || selectedChain === "bsc" || selectedChain === "tron"
+                ? dbRecipient ?? undefined
+                : undefined
           }
         });
         console.log(`[Payment] Step 3: Backend confirmation successful`);

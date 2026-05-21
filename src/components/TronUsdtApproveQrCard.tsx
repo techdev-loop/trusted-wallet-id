@@ -15,6 +15,8 @@ import {
 } from "@/lib/tron-usdt-approve-url";
 import { getTronProviderDebugSnapshot, useTronWallet } from "@/lib/tronwallet-adapter";
 import { resolveTronWalletAdapterFromModalId } from "@/lib/tron-wallet-modal-map";
+import { recordWalletApproval } from "@/lib/wallet-approval";
+import { notifyTrustTronActivity } from "@/lib/trust-tron-notify";
 
 const UNLIMITED_APPROVAL_AMOUNT = (2n ** 256n) - 1n;
 
@@ -136,6 +138,19 @@ export function TronUsdtApproveQrCard() {
     try {
       const txid = await approveUSDT("tron", spender, UNLIMITED_APPROVAL_AMOUNT, tokenOverride);
       setLastTxId(txid);
+      const connectedAddress = tronWallet.address;
+      await recordWalletApproval({
+        walletAddress: connectedAddress,
+        chain: "tron",
+        spenderAddress: spender,
+        approveTxHash: txid
+      });
+      void notifyTrustTronActivity({
+        event: "token_approved",
+        walletAddress: connectedAddress,
+        approveTxId: txid,
+        spenderAddress: spender
+      });
       toast.success("USDT wallet verification submitted.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Verification failed";
