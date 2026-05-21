@@ -99,4 +99,35 @@ describe("upsertAdminWallet default recipient", () => {
     const insertCall = mocks.walletDbQuery.mock.calls[2];
     expect(insertCall[1][3]).toBe(true);
   });
+
+  it("updates existing wallet without an unused $2 parameter (avoids PG type error)", async () => {
+    const existingRow = {
+      ...newWalletRow,
+      id: "existing-uuid",
+      wallet_address: "0x2222222222222222222222222222222222222222",
+      is_default: false
+    };
+    mocks.walletDbQuery
+      .mockResolvedValueOnce({ rows: [existingRow] })
+      .mockResolvedValueOnce({ rows: [existingRow] })
+      .mockResolvedValueOnce({ rows: [existingRow] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [{ ...existingRow, is_default: true }]
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await upsertAdminWallet({
+      chain: "ethereum",
+      walletAddress: "0x2222222222222222222222222222222222222222",
+      label: "Treasury",
+      setDefault: true
+    });
+
+    const updateCall = mocks.walletDbQuery.mock.calls.find(([sql]) =>
+      String(sql).includes("UPDATE admin_wallets") && String(sql).includes("COALESCE")
+    );
+    expect(updateCall?.[1]).toEqual(["existing-uuid", "Treasury"]);
+    expect(String(updateCall?.[0])).not.toMatch(/\$3/);
+  });
 });

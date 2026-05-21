@@ -215,13 +215,13 @@ export async function upsertAdminWallet(options: {
     const updateResult = await walletDb.query<AdminWalletRow>(
       `
         UPDATE admin_wallets
-        SET label = COALESCE($3, label),
+        SET label = COALESCE($2::text, label),
             status = 'active',
             updated_at = NOW()
-        WHERE id = $1
+        WHERE id = $1::uuid
         RETURNING id, chain, wallet_address, label, is_default, status, created_at, updated_at
       `,
-      [row.id, options.chain, options.label ?? null]
+      [row.id, options.label ?? null]
     );
     row = updateResult.rows[0];
   }
