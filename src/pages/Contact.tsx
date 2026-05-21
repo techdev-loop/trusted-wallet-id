@@ -1,10 +1,6 @@
 import { useState } from "react";
-import { Mail, MessageSquare } from "lucide-react";
+import { Link } from "react-router-dom";
 import MarketingPageLayout from "@/components/MarketingPageLayout";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 
 const SUPPORT_EMAIL =
@@ -16,7 +12,7 @@ const Contact = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const sub = subject.trim() || "FIU ID inquiry";
+    const sub = subject.trim() || "FIUlink institutional inquiry";
     const text = body.trim();
     if (!text) {
       toast.error("Please enter a message.");
@@ -29,60 +25,57 @@ const Contact = () => {
 
   return (
     <MarketingPageLayout
-      title="Contact"
-      description="Reach the team for product questions, privacy requests, or support."
+      eyebrow="08 / Contact"
+      title="Singapore office & institutional support"
+      description="Reach FIUlink for product questions, privacy requests, authority workflows, or technical integration."
+      navActive="contact"
     >
-      <div className="space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-border/60 bg-muted/25 px-4 py-4">
-          <div className="w-11 h-11 rounded-xl bg-accent/10 flex items-center justify-center shrink-0">
-            <Mail className="w-5 h-5 text-accent" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Email</p>
-            <a
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="text-base sm:text-lg font-medium text-accent hover:underline break-all"
-            >
-              {SUPPORT_EMAIL}
-            </a>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="flex items-center gap-2 text-foreground mb-1">
-            <MessageSquare className="w-4 h-4 text-muted-foreground" />
-            <span className="font-medium text-sm sm:text-base">Send a message</span>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="contact-subject">Subject</Label>
-            <Input
-              id="contact-subject"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="What is this about?"
-              className="h-11 sm:h-12 rounded-xl"
-              autoComplete="off"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="contact-body">Message</Label>
-            <Textarea
-              id="contact-body"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Describe your question or request…"
-              rows={6}
-              className="min-h-[140px] rounded-xl resize-y text-base sm:text-sm"
-            />
-          </div>
-          <Button type="submit" variant="accent" size="lg" className="w-full sm:w-auto min-h-11 rounded-xl">
-            Open in email app
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            This opens your default mail client with a pre-filled message. If nothing opens, copy the address above.
-          </p>
-        </form>
+      <div className="fl-callout">
+        <p className="fl-page-meta" style={{ margin: "0 0 8px" }}>
+          Singapore headquarters
+        </p>
+        <strong>FIUlink Pte. Ltd. · UEN 202112345R</strong>
+        <p style={{ marginTop: 8 }}>
+          Offices: SG · Dublin · Tokyo · Sydney · Toronto. For institutional onboarding, median completion is 11
+          business days with sandbox access on day one.
+        </p>
       </div>
+
+      <div className="fl-callout">
+        <p className="fl-page-meta" style={{ margin: "0 0 8px" }}>
+          Email
+        </p>
+        <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+      </div>
+
+      <form onSubmit={handleSubmit} className="fl-form">
+        <div className="fl-field">
+          <label htmlFor="contact-subject">Subject</label>
+          <input
+            id="contact-subject"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder="Travel Rule integration, KYB, technical API…"
+            autoComplete="off"
+          />
+        </div>
+        <div className="fl-field">
+          <label htmlFor="contact-body">Message</label>
+          <textarea
+            id="contact-body"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Describe your institution and request…"
+          />
+        </div>
+        <button type="submit" className="fl-btn fl-btn-primary">
+          Open in email app <span className="fl-arrow">→</span>
+        </button>
+        <p className="fl-form-note">
+          This opens your default mail client. For urgent operational issues, see{" "}
+          <Link to="/status">System status</Link>.
+        </p>
+      </form>
     </MarketingPageLayout>
   );
 };

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import MarketingPageLayout from "@/components/MarketingPageLayout";
 import { apiRequest } from "@/lib/api";
 
@@ -28,42 +29,59 @@ const DataRetention = () => {
 
   return (
     <MarketingPageLayout
-      title="Data Retention"
-      description="How long we keep categories of data and why."
+      eyebrow="05 / Legal"
+      title="Data retention"
+      description="How long FIUlink retains registry, institutional, and disclosure plane data — and why."
+      navActive="compliance"
     >
-      <div className="space-y-6 text-foreground/90">
-        {days != null ? (
-          <p className="rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-foreground">
-            <span className="font-semibold">Configured retention window: </span>
-            <span className="font-mono">{days}</span> days (from live policy where available).
-          </p>
-        ) : (
-          <p className="rounded-xl border border-border/60 bg-muted/30 px-4 py-3 text-sm">
-            Live retention parameters will appear here when connected to the API. Default practices are described below.
-          </p>
-        )}
-        {statement ? (
-          <section className="space-y-2">
-            <h2 className="font-display text-lg sm:text-xl font-semibold text-foreground">Policy statement</h2>
-            <p className="whitespace-pre-wrap">{statement}</p>
-          </section>
-        ) : null}
-        <section className="space-y-3">
-          <h2 className="font-display text-lg sm:text-xl font-semibold text-foreground">General principles</h2>
-          <p>
-            We retain personal and operational data only as long as necessary to provide the service, meet legal and
-            regulatory requirements, resolve disputes, and enforce our agreements. Verification artifacts and audit
-            logs may be kept for longer periods where required for compliance.
-          </p>
+      {days != null ? (
+        <div className="fl-callout">
+          <strong>Configured retention window: </strong>
+          <span className="fl-page-meta" style={{ display: "inline", margin: 0 }}>
+            {days} days (live policy)
+          </span>
+        </div>
+      ) : (
+        <div className="fl-callout">
+          Live retention parameters appear when connected to the deployment API. Principles below apply regardless.
+        </div>
+      )}
+
+      {statement ? (
+        <section>
+          <h2>Policy statement</h2>
+          <p style={{ whiteSpace: "pre-wrap" }}>{statement}</p>
         </section>
-        <section className="space-y-3">
-          <h2 className="font-display text-lg sm:text-xl font-semibold text-foreground">Deletion</h2>
-          <p>
-            When retention periods end or when you exercise applicable deletion rights, we delete or anonymize data in
-            line with our technical and legal obligations.
-          </p>
-        </section>
-      </div>
+      ) : null}
+
+      <section>
+        <h2>Registry plane</h2>
+        <p>
+          Pseudonymous identifiers, attestation hashes, and wallet bindings are retained as long as needed to honour
+          bilateral resolutions, audit obligations, and institutional contracts.
+        </p>
+      </section>
+      <section>
+        <h2>Institutional plane</h2>
+        <p>
+          KYC bundles and due-diligence files remain encrypted at rest. Retention aligns with AML/CTF requirements,
+          dispute resolution, and the frameworks listed on our <Link to="/#compliance">Compliance</Link> overview.
+        </p>
+      </section>
+      <section>
+        <h2>Disclosure plane</h2>
+        <p>
+          Resolution events and authority-request exports may be kept longer where required for MLAT workflows, Egmont
+          Group exchange, or domestic supervisory protocols. Every disclosure carries a verifiable audit trail.
+        </p>
+      </section>
+      <section>
+        <h2>Deletion</h2>
+        <p>
+          When retention periods end or applicable deletion rights are exercised, we delete or anonymize data consistent
+          with technical and legal obligations. Contact us via the <Link to="/contact">Contact</Link> page for requests.
+        </p>
+      </section>
     </MarketingPageLayout>
   );
 };
