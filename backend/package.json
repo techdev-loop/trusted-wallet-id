@@ -14,6 +14,7 @@
     "admin:demote": "tsx src/scripts/demote-admin.ts",
     "admin:set-role": "tsx src/scripts/set-role.ts",
     "contracts:init": "tsx src/scripts/init-contract-configs.ts",
+    "verify:onchain": "tsx src/scripts/verify-onchain-readiness.ts",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "vitest run"
   },

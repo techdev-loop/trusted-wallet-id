@@ -1123,7 +1123,7 @@ const Admin = () => {
   };
 
   const getTxExplorerBaseUrl = (chain: SupportedChain): string => {
-    if (chain === "ethereum") return "https://sepolia.etherscan.io/tx/";
+    if (chain === "ethereum") return "https://etherscan.io/tx/";
     if (chain === "bsc") return "https://bscscan.com/tx/";
     if (chain === "solana") return "https://explorer.solana.com/tx/";
     return "https://tronscan.org/#/transaction/";
