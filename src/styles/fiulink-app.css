@@ -1,0 +1,535 @@
+/* Authenticated app surfaces — extends fiulink-landing.css tokens */
+
+.fiulink-app-root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.fl-app-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(244, 240, 230, 0.94);
+  backdrop-filter: saturate(140%) blur(14px);
+  -webkit-backdrop-filter: saturate(140%) blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+
+.fl-app-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  flex-wrap: wrap;
+}
+
+.fl-app-role-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-deep);
+  background: rgba(184, 149, 75, 0.15);
+  padding: 3px 7px;
+  border-radius: 3px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.fl-app-nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .fl-app-nav {
+    display: none;
+  }
+}
+
+.fl-app-nav-link {
+  font-size: 14px;
+  color: var(--text-on-paper-soft);
+  transition: color 200ms ease;
+}
+
+.fl-app-nav-link:hover {
+  color: var(--ink);
+}
+
+.fl-app-nav-link-muted {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.fl-app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.fl-app-user {
+  display: none;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 200px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper-cool);
+  border-radius: 2px;
+}
+
+@media (min-width: 640px) {
+  .fl-app-user {
+    display: flex;
+  }
+}
+
+.fl-app-user-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-faint);
+}
+
+.fl-app-user-email {
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.fl-app-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-soft);
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: transparent;
+  transition: border-color 200ms ease, color 200ms ease;
+}
+
+.fl-app-logout:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.fl-app-logout-icon {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 480px) {
+  .fl-app-logout-text {
+    display: none;
+  }
+}
+
+.fl-app-main {
+  flex: 1;
+  padding: 40px 0 64px;
+}
+
+.fl-app-container {
+  max-width: 1120px;
+}
+
+.fl-app-intro {
+  margin-bottom: 36px;
+  max-width: 720px;
+}
+
+.fl-app-intro h1 {
+  font-family: var(--serif);
+  font-size: clamp(28px, 4vw, 42px);
+  line-height: 1.05;
+  letter-spacing: -0.028em;
+  color: var(--ink);
+  margin-top: 8px;
+}
+
+.fl-app-intro > p {
+  margin-top: 14px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text-on-paper-soft);
+}
+
+.fl-app-intro-extra {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-on-paper-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-app-intro-extra strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.fl-app-intro-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  background: var(--paper-cool);
+  color: var(--ink);
+  border-radius: 2px;
+}
+
+.fl-app-loading {
+  max-width: 480px;
+  margin: 48px auto;
+  text-align: center;
+  padding: 48px 32px;
+  border: 1px solid var(--line);
+  background: var(--paper-cool);
+}
+
+.fl-app-loading-spinner {
+  width: 28px;
+  height: 28px;
+  color: var(--gold-deep);
+  animation: spin 1s linear infinite;
+  margin: 0 auto 16px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.fl-app-loading p {
+  font-family: var(--serif);
+  font-size: 20px;
+  color: var(--ink);
+  margin-bottom: 20px;
+}
+
+.fl-app-loading-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.fl-app-loading-lines span {
+  display: block;
+  height: 8px;
+  background: var(--line);
+  border-radius: 1px;
+}
+
+.fl-app-loading-lines span:nth-child(1) {
+  width: 85%;
+}
+.fl-app-loading-lines span:nth-child(2) {
+  width: 65%;
+}
+.fl-app-loading-lines span:nth-child(3) {
+  width: 75%;
+}
+
+/* KPI & panels */
+.fl-app-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(1, 1fr);
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+@media (min-width: 640px) {
+  .fl-app-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .fl-app-kpi-grid.fl-app-kpi-grid-3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.fl-app-kpi,
+.fl-app-panel {
+  border: 1px solid var(--line);
+  background: var(--paper-cool);
+  border-radius: 2px;
+}
+
+.fl-app-kpi {
+  padding: 22px 20px;
+}
+
+.fl-app-kpi-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-faint);
+  margin-bottom: 12px;
+  display: block;
+}
+
+.fl-app-kpi-value {
+  font-family: var(--serif);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.fl-app-panel {
+  padding: 28px 24px;
+  margin-bottom: 28px;
+}
+
+.fl-app-panel h3 {
+  font-family: var(--serif);
+  font-size: 22px;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.fl-app-panel-desc {
+  font-size: 14.5px;
+  color: var(--text-on-paper-soft);
+  margin-bottom: 20px;
+  line-height: 1.55;
+}
+
+.fl-app-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.fl-app-callout-warn {
+  border-color: rgba(184, 149, 75, 0.45);
+  background: rgba(184, 149, 75, 0.08);
+}
+
+.fl-app-callout-error {
+  border-color: rgba(161, 43, 31, 0.35);
+  background: rgba(161, 43, 31, 0.06);
+}
+
+.fl-app-callout-success {
+  border-color: rgba(15, 143, 95, 0.35);
+  background: rgba(15, 143, 95, 0.06);
+}
+
+.fl-app-footer {
+  border-top: 1px solid var(--line);
+  background: var(--paper-warm);
+  padding: 20px 0;
+  margin-top: auto;
+}
+
+.fl-app-footer-inner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-on-paper-faint);
+}
+
+.fl-app-footer-links {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.fl-app-footer-links a:hover {
+  color: var(--gold-deep);
+}
+
+.fl-app-mobile-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  padding: 12px 16px;
+  background: rgba(244, 240, 230, 0.96);
+  border-top: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .fl-app-mobile-bar {
+    display: none;
+  }
+}
+
+/* Scoped shadcn harmonization */
+.fiulink-app-root [class*="rounded-2xl"][class*="border"] {
+  border-radius: 2px !important;
+  border-color: var(--line) !important;
+  background: var(--paper-cool) !important;
+  box-shadow: none !important;
+}
+
+.fiulink-app-root .gradient-accent,
+.fiulink-app-root button.gradient-accent {
+  background: var(--ink) !important;
+  color: var(--paper) !important;
+  border-radius: 2px !important;
+  box-shadow: none !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em;
+}
+
+.fiulink-app-root .gradient-accent:hover,
+.fiulink-app-root button.gradient-accent:hover {
+  background: var(--ink-deep) !important;
+  transform: translateY(-1px);
+}
+
+.fiulink-app-root button[class*="border-input"],
+.fiulink-app-root [class*="variant-outline"] {
+  border-radius: 2px !important;
+  border-color: var(--line-strong) !important;
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+}
+
+.fiulink-app-root label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-faint);
+}
+
+.fiulink-app-root input:not([type="checkbox"]),
+.fiulink-app-root textarea,
+.fiulink-app-root [role="combobox"] {
+  border-radius: 2px !important;
+  border-color: var(--line-strong) !important;
+  background: var(--paper) !important;
+  font-family: var(--sans) !important;
+}
+
+.fiulink-app-root input:focus,
+.fiulink-app-root textarea:focus {
+  border-color: var(--gold) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.fiulink-app-root [role="tablist"] {
+  background: var(--paper-warm) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 2px !important;
+  padding: 4px !important;
+  gap: 4px !important;
+}
+
+.fiulink-app-root [role="tab"][data-state="active"] {
+  background: var(--ink) !important;
+  color: var(--paper) !important;
+  border-radius: 2px !important;
+  box-shadow: none !important;
+}
+
+.fiulink-app-root [role="tab"] {
+  border-radius: 2px !important;
+  font-family: var(--mono) !important;
+  font-size: 11px !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+}
+
+.fiulink-app-root .text-muted-foreground {
+  color: var(--text-on-paper-soft) !important;
+}
+
+.fiulink-app-root .text-foreground {
+  color: var(--ink) !important;
+}
+
+.fiulink-app-root .font-display {
+  font-family: var(--serif) !important;
+}
+
+.fiulink-app-root h1,
+.fiulink-app-root h2,
+.fiulink-app-root h3 {
+  font-family: var(--serif);
+  font-weight: 400;
+}
+
+.fiulink-app-root .bg-success\/10 {
+  background: rgba(15, 143, 95, 0.08) !important;
+}
+
+.fiulink-app-root .text-success {
+  color: var(--signal) !important;
+}
+
+.fiulink-app-root .border-success\/20 {
+  border-color: rgba(15, 143, 95, 0.3) !important;
+}
+
+.fiulink-app-root .bg-warning\/10 {
+  background: rgba(184, 149, 75, 0.1) !important;
+}
+
+.fiulink-app-root .text-warning {
+  color: var(--gold-deep) !important;
+}
+
+.fiulink-app-root .border-warning\/20 {
+  border-color: rgba(184, 149, 75, 0.35) !important;
+}
+
+.fiulink-app-root .bg-destructive\/10 {
+  background: rgba(161, 43, 31, 0.08) !important;
+}
+
+.fiulink-app-root .text-destructive {
+  color: var(--alert) !important;
+}
+
+.fiulink-app-root [data-slot="input-otp-slot"] {
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 2px !important;
+  background: var(--paper) !important;
+}

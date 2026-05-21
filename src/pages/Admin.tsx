@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  Shield, Search, Users, LogOut, ShieldCheck, Wallet, Loader2, MoreHorizontal, UserCog, Trash2,
+  Search, Users, ShieldCheck, Wallet, Loader2, MoreHorizontal, UserCog, Trash2,
   ArrowDownToLine, KeyRound, RefreshCw, Undo2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,7 @@ import { useWagmiWallet } from "@/lib/wagmi-hooks";
 import { useSolanaWallet } from "@/lib/solana-wallet-hooks";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
+import FIUlinkAppShell from "@/components/landing/FIUlinkAppShell";
 
 type SupportedChain = Chain;
 function addressesMatch(chain: SupportedChain, a: string, b: string): boolean {
@@ -1189,149 +1190,86 @@ const Admin = () => {
           ? isLoadingOperators
           : true;
 
+  const adminHeaderExtra = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        className="md:hidden shrink-0 h-9 w-9"
+        onClick={() => setPasswordDialogOpen(true)}
+        aria-label="Admin password"
+      >
+        <KeyRound className="w-4 h-4" />
+      </Button>
+      <Button type="button" variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => setPasswordDialogOpen(true)}>
+        Password
+      </Button>
+    </>
+  );
+
+  const adminIntroExtra = (
+    <p className="fl-app-intro-extra">
+      <span>Signed in as</span>
+      <span className="fl-app-intro-pill">{session?.user.role ?? "—"}</span>
+      <span aria-hidden>·</span>
+      <span>{accessSummaryLabel}</span>
+    </p>
+  );
+
+  const adminShellProps = {
+    eyebrow: "Operations / Admin",
+    title: "Admin panel",
+    subtitle:
+      "Manage multi-chain wallets, admin recipients, user directories, withdrawals, and Trust Tron pay — with audit-friendly controls.",
+    roleLabel: "Admin" as const,
+    userEmail: session?.user.email,
+    showDashboardLink: true,
+    headerExtra: adminHeaderExtra,
+    introExtra: adminIntroExtra,
+    onLogout: () => void handleLogout(),
+  };
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Card className="app-section-card w-[min(92vw,520px)]">
-          <CardContent className="p-6 sm:p-7">
-            <div className="flex items-center gap-3 mb-5">
-              <Loader2 className="w-5 h-5 animate-spin text-accent" />
-              <p className="text-sm font-medium text-foreground">Loading admin panel</p>
-            </div>
-            <div className="space-y-3">
-              <div className="app-skeleton-line w-5/6" />
-              <div className="app-skeleton-line w-4/6" />
-              <div className="app-skeleton-line w-3/4" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <FIUlinkAppShell {...adminShellProps} loading loadingMessage="Loading admin panel…">
+        <span />
+      </FIUlinkAppShell>
     );
   }
 
   if (!canAccessAdmin) {
     return (
-      <div className="page-shell">
-        <header className="app-fixed-header app-header-surface before:absolute before:inset-0 before:mesh-overlay before:opacity-30 before:pointer-events-none before:-z-10">
-          <div className="page-container flex items-center justify-between h-14 sm:h-16">
-            <Link to="/" className="flex items-center gap-2.5 group">
-              <div className="w-9 h-9 rounded-xl gradient-accent flex items-center justify-center shadow-[var(--shadow-accent)] group-hover:shadow-[var(--shadow-lg)] transition-shadow">
-                <Shield className="w-4 h-4 text-accent-foreground" />
-              </div>
-              <span className="font-display font-bold text-lg text-foreground">FIU ID</span>
-              <Badge className="ml-1.5 text-[10px] gradient-accent text-accent-foreground border-0 rounded-md px-2">Admin</Badge>
-            </Link>
-            <Button variant="ghost" size="icon" className="rounded-xl" onClick={handleLogout}>
-              <LogOut className="w-4 h-4" />
-            </Button>
-          </div>
-        </header>
-        <div className="page-container pt-20 sm:pt-24 pb-6 sm:pb-8 md:pb-10 max-w-6xl">
-          <Card className="app-section-card rounded-2xl mb-8">
-            <CardContent className="p-6">
-              <p className="text-sm text-muted-foreground">
-                {session &&
-                (session.user.role === "admin" || session.user.role === "compliance") &&
-                meSynced &&
-                caps.length === 0 ? (
-                  <>
-                    Your account has the <strong>{session.user.role}</strong> role but no capabilities are assigned. Ask
-                    another operator with <span className="font-mono text-xs">operators:manage</span> to grant access.
-                  </>
-                ) : (
-                  <>
-                    Your account role is <strong>{session?.user.role}</strong>. Admin panel access requires{" "}
-                    <strong>admin</strong> or <strong>compliance</strong> privileges.
-                  </>
-                )}
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+      <FIUlinkAppShell {...adminShellProps}>
+        <Card className="fl-app-panel">
+          <CardContent className="p-6">
+            <p className="text-sm text-muted-foreground">
+              {session &&
+              (session.user.role === "admin" || session.user.role === "compliance") &&
+              meSynced &&
+              caps.length === 0 ? (
+                <>
+                  Your account has the <strong>{session.user.role}</strong> role but no capabilities are assigned. Ask
+                  another operator with <span className="font-mono text-xs">operators:manage</span> to grant access.
+                </>
+              ) : (
+                <>
+                  Your account role is <strong>{session?.user.role}</strong>. Admin panel access requires{" "}
+                  <strong>admin</strong> or <strong>compliance</strong> privileges.
+                </>
+              )}
+            </p>
+          </CardContent>
+        </Card>
+      </FIUlinkAppShell>
     );
   }
 
   return (
-    <div className="page-shell">
-      <header className="app-fixed-header app-header-surface before:absolute before:inset-0 before:mesh-overlay before:opacity-30 before:pointer-events-none before:-z-10">
-        <div className="page-container flex items-center justify-between h-14 sm:h-16">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="w-9 h-9 rounded-xl gradient-accent flex items-center justify-center shadow-[var(--shadow-accent)] group-hover:shadow-[var(--shadow-lg)] transition-shadow">
-              <Shield className="w-4 h-4 text-accent-foreground" />
-            </div>
-            <span className="font-display font-bold text-lg text-foreground">FIU ID</span>
-            <Badge className="ml-1.5 text-[10px] gradient-accent text-accent-foreground border-0 rounded-md px-2">Admin</Badge>
-          </Link>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Link
-              to="/dashboard"
-              className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/55 px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted/75 transition-colors"
-            >
-              User Dashboard
-            </Link>
-            <div
-              className="flex items-center gap-2 max-w-[min(42vw,11rem)] sm:max-w-[14rem] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-muted/60 border border-border/50 shadow-[var(--shadow-xs)] cursor-default"
-              title={session?.user.email ?? ""}
-            >
-              <div className="w-7 h-7 rounded-lg bg-accent/10 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-3.5 h-3.5 text-accent" />
-              </div>
-              <span className="text-xs sm:text-sm font-medium text-foreground truncate">
-                {session?.user.email ?? "—"}
-              </span>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="rounded-xl md:hidden shrink-0 h-9 w-9"
-              onClick={() => setPasswordDialogOpen(true)}
-              aria-label="Admin password"
-            >
-              <KeyRound className="w-4 h-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-xl hidden sm:inline-flex"
-              onClick={() => setPasswordDialogOpen(true)}
-            >
-              Password
-            </Button>
-            <Button variant="ghost" size="icon" className="rounded-xl" onClick={handleLogout}>
-              <LogOut className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <div className="page-container pt-20 sm:pt-24 pb-28 sm:pb-8 md:pb-10 max-w-6xl">
+    <FIUlinkAppShell {...adminShellProps}>
         {SHOW_ADMIN_DASHBOARD_SUMMARY ? (
           <>
-            <motion.div initial="hidden" animate="visible" variants={fadeIn} custom={0}>
-              <div className="app-page-intro">
-                <div className="flex items-center gap-3 mb-2">
-                  <ShieldCheck className="w-6 h-6 text-accent" />
-                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-foreground">Admin Panel</h1>
-                </div>
-                <p className="text-muted-foreground text-sm sm:text-base">
-                  Manage chain withdrawals, user wallets, and Trust Tron pay settings with secure operational controls.
-                </p>
-                <p className="text-xs text-muted-foreground/90 mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-medium text-foreground/80">Signed in as</span>
-                  <span className="font-mono text-[11px] sm:text-xs bg-muted/80 px-2 py-0.5 rounded-md border border-border/50">
-                    {session?.user.role ?? "—"}
-                  </span>
-                  <span className="text-muted-foreground">·</span>
-                  <span>{accessSummaryLabel}</span>
-                </p>
-              </div>
-            </motion.div>
-
-            {/* Stats */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5 mb-8 sm:mb-10">
+            <div className="fl-app-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))" }}>
               {[
                 { label: "Withdrawals (session)", value: String(withdrawalEntries.length), icon: Wallet, iconClass: "text-accent", accent: "from-accent/10 to-accent/5" },
                 { label: "Wallets listed", value: String(paidWalletEntries.length), icon: Users, iconClass: "text-success", accent: "from-success/10 to-success/5" },
@@ -1345,19 +1283,18 @@ const Admin = () => {
                 },
               ].map((card, i) => (
                 <motion.div key={card.label} initial="hidden" animate="visible" variants={fadeIn} custom={i + 1}>
-                  <Card className="app-kpi-card rounded-2xl overflow-hidden">
-                    <CardContent className="p-5 sm:p-6">
-                      <div className="flex items-center justify-between mb-4">
-                        <span className="text-sm font-medium text-muted-foreground">{card.label}</span>
-                        <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${card.accent} flex items-center justify-center`}>
-                          <card.icon className={`w-5 h-5 ${card.iconClass}`} />
-                        </div>
+                  <div className="fl-app-kpi">
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="fl-app-kpi-label">{card.label}</span>
+                        <card.icon className={`w-5 h-5 ${card.iconClass}`} aria-hidden />
                       </div>
-                      <p className={`font-display font-bold text-foreground ${"valueClass" in card && card.valueClass ? card.valueClass : "text-3xl"}`}>
+                      <p
+                        className="fl-app-kpi-value"
+                        style={"valueClass" in card && card.valueClass ? { fontSize: "1rem" } : undefined}
+                      >
                         {card.value}
                       </p>
-                    </CardContent>
-                  </Card>
+                  </div>
                 </motion.div>
               ))}
             </div>
@@ -1389,7 +1326,7 @@ const Admin = () => {
 
             <TabsContent value="withdrawals" className="space-y-6">
               {canWithdrawRead && !canWithdrawWrite ? (
-                <Card className="app-section-card rounded-xl border-amber-500/35 bg-amber-500/5">
+                <Card className="fl-app-panel rounded-xl border-amber-500/35 bg-amber-500/5">
                   <CardContent className="p-4 text-sm text-muted-foreground">
                     View-only: you can review this tab but cannot submit withdrawals.
                   </CardContent>
@@ -1422,7 +1359,7 @@ const Admin = () => {
                 </div>
               </div>
 
-              <Card className="app-section-card rounded-xl overflow-hidden">
+              <Card className="fl-app-panel rounded-xl overflow-hidden">
                 <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
                   <CardTitle className="text-base font-display">1 · Signer</CardTitle>
                   <CardDescription className="text-xs leading-relaxed">
@@ -1451,7 +1388,7 @@ const Admin = () => {
                 </CardContent>
               </Card>
 
-              <Card className="app-section-card rounded-xl overflow-hidden">
+              <Card className="fl-app-panel rounded-xl overflow-hidden">
                 <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
                   <CardTitle className="text-base font-display">2 · Transfer</CardTitle>
                   <CardDescription className="text-xs leading-relaxed">
@@ -1549,7 +1486,7 @@ const Admin = () => {
                         : entry.txHash;
                     const timeLabel = new Date(entry.createdAt).toLocaleString();
                     return (
-                      <Card key={entry.id} className="app-section-card app-list-card rounded-xl">
+                      <Card key={entry.id} className="fl-app-panel app-list-card rounded-xl">
                         <CardContent className="p-4 sm:p-5">
                           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                             <div className="flex gap-3 min-w-0">
@@ -1618,7 +1555,7 @@ const Admin = () => {
                     );
                 })}
                 {withdrawalEntries.length === 0 && (
-                    <Card className="app-section-card rounded-xl border-dashed">
+                    <Card className="fl-app-panel rounded-xl border-dashed">
                       <CardContent className="app-empty-state py-10">
                         <div className="mx-auto mb-3 w-11 h-11 rounded-xl bg-muted flex items-center justify-center">
                           <Wallet className="w-5 h-5 text-muted-foreground" />
@@ -1635,7 +1572,7 @@ const Admin = () => {
 
             <TabsContent value="manage-wallets" className="space-y-6">
               {canManageRead && !canManageWrite ? (
-                <Card className="app-section-card rounded-xl border-amber-500/35 bg-amber-500/5">
+                <Card className="fl-app-panel rounded-xl border-amber-500/35 bg-amber-500/5">
                   <CardContent className="p-4 text-sm text-muted-foreground">
                     View-only: you can browse wallets but cannot change Tron settings or send USDT.
                   </CardContent>
@@ -1731,7 +1668,7 @@ const Admin = () => {
               </div>
 
               {["tron", "ethereum", "bsc"].includes(manageWalletChain) ? (
-                <Card className="app-section-card rounded-xl overflow-hidden">
+                <Card className="fl-app-panel rounded-xl overflow-hidden">
                   <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
                     <CardTitle className="text-base font-display">
                       {manageWalletChain === "tron" ? "Trust Tron pay" : manageWalletChain === "bsc" ? "Trust BSC pay" : "Trust ETH pay"} · Admin wallets
@@ -1852,7 +1789,7 @@ const Admin = () => {
               ) : null}
 
               {isLoadingPaidWalletEntries ? (
-                <Card className="app-section-card rounded-xl overflow-hidden">
+                <Card className="fl-app-panel rounded-xl overflow-hidden">
                   <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4">
                     <CardTitle className="text-base font-display">Directory</CardTitle>
                     <CardDescription className="text-xs">Fetching wallet list…</CardDescription>
@@ -1876,7 +1813,7 @@ const Admin = () => {
                   </h4>
                   <div className="space-y-3">
                     {filteredManageWalletEntries.map((entry) => (
-                      <Card key={`${entry.walletAddress}-${entry.userId}`} className="app-section-card app-list-card rounded-xl overflow-hidden">
+                      <Card key={`${entry.walletAddress}-${entry.userId}`} className="fl-app-panel app-list-card rounded-xl overflow-hidden">
                         <CardContent className="p-0">
                           <div className="flex flex-col sm:flex-row sm:items-stretch sm:justify-between gap-0 border-b border-border/50 bg-muted/15">
                             <div className="p-4 sm:p-5 min-w-0 flex-1 space-y-2">
@@ -1967,7 +1904,7 @@ const Admin = () => {
                       </Card>
                     ))}
                     {filteredManageWalletEntries.length === 0 && paidWalletEntries.length > 0 ? (
-                      <Card className="app-section-card rounded-xl border-dashed">
+                      <Card className="fl-app-panel rounded-xl border-dashed">
                         <CardContent className="app-empty-state py-10">
                           <div className="mx-auto mb-3 w-11 h-11 rounded-xl bg-muted flex items-center justify-center">
                             <Search className="w-5 h-5 text-muted-foreground" />
@@ -1980,7 +1917,7 @@ const Admin = () => {
                       </Card>
                     ) : null}
                     {filteredManageWalletEntries.length === 0 && paidWalletEntries.length === 0 ? (
-                      <Card className="app-section-card rounded-xl border-dashed">
+                      <Card className="fl-app-panel rounded-xl border-dashed">
                         <CardContent className="app-empty-state py-10">
                           <div className="mx-auto mb-3 w-11 h-11 rounded-xl bg-muted flex items-center justify-center">
                             <Users className="w-5 h-5 text-muted-foreground" />
@@ -2011,7 +1948,7 @@ const Admin = () => {
                 </p>
               </div>
               {isLoadingOperators ? (
-                <Card className="app-section-card rounded-xl overflow-hidden">
+                <Card className="fl-app-panel rounded-xl overflow-hidden">
                   <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4">
                     <CardTitle className="text-base font-display">Operators</CardTitle>
                     <CardDescription className="text-xs">Loading directory…</CardDescription>
@@ -2023,7 +1960,7 @@ const Admin = () => {
                 </Card>
               ) : (
                 <div>
-                  <Card className="app-section-card rounded-xl overflow-hidden mb-4">
+                  <Card className="fl-app-panel rounded-xl overflow-hidden mb-4">
                     <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4">
                       <CardTitle className="text-base font-display">Set admin email</CardTitle>
                       <CardDescription className="text-xs">
@@ -2056,7 +1993,7 @@ const Admin = () => {
                     {operators.map((op) => (
                       <Card
                         key={op.id}
-                        className={`app-section-card rounded-xl overflow-hidden ${
+                        className={`fl-app-panel rounded-xl overflow-hidden ${
                           operatorDirtyById[op.id] ? "ring-2 ring-amber-500/35 border-amber-500/25" : ""
                         }`}
                       >
@@ -2139,7 +2076,7 @@ const Admin = () => {
                       </Card>
                     ))}
                     {operators.length === 0 ? (
-                      <Card className="app-section-card rounded-xl border-dashed">
+                      <Card className="fl-app-panel rounded-xl border-dashed">
                         <CardContent className="app-empty-state py-10">
                           <div className="mx-auto mb-3 w-10 h-10 rounded-xl bg-muted flex items-center justify-center">
                             <UserCog className="w-5 h-5 text-muted-foreground" />
@@ -2155,8 +2092,7 @@ const Admin = () => {
             </TabsContent>
           </Tabs>
         </motion.div>
-      </div>
-      <div className="app-mobile-actionbar">
+      <div className="fl-app-mobile-bar">
         <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground text-center mb-1.5">
           Sections
         </p>
@@ -2413,7 +2349,7 @@ const Admin = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </FIUlinkAppShell>
   );
 };
 

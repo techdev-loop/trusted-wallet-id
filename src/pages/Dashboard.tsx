@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  Shield, Wallet, CheckCircle2, XCircle, Clock, ExternalLink,
-  FileText, LogOut, User, LayoutDashboard, Loader2, MoreHorizontal
+  Wallet, CheckCircle2, XCircle, Clock, ExternalLink,
+  FileText, Loader2, MoreHorizontal
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +36,7 @@ import {
   resolveTronConnectStrategy,
 } from "@/lib/tron-wallet-deeplinks";
 import { WalletSelectModal } from "@/components/WalletSelectModal";
+import FIUlinkAppShell from "@/components/landing/FIUlinkAppShell";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -563,75 +564,27 @@ const Dashboard = () => {
         : "Complete & Verify"
       : "Refresh History";
 
+  const shellProps = {
+    eyebrow: "User / Dashboard",
+    title: "Your workspace",
+    subtitle:
+      "Complete KYC, link wallets on Tron · Ethereum · BSC · Solana, and track verification status in one secure place.",
+    userEmail: session?.user.email,
+    showAdminLink: canAccessAdmin,
+    onLogout: () => void handleLogout(),
+  };
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Card className="app-section-card w-[min(92vw,480px)]">
-          <CardContent className="p-6 sm:p-7">
-            <div className="flex items-center gap-3 mb-5">
-              <Loader2 className="w-5 h-5 animate-spin text-accent" />
-              <p className="text-sm font-medium text-foreground">Loading dashboard</p>
-            </div>
-            <div className="space-y-3">
-              <div className="app-skeleton-line w-5/6" />
-              <div className="app-skeleton-line w-2/3" />
-              <div className="app-skeleton-line w-3/4" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <FIUlinkAppShell {...shellProps} loading loadingMessage="Loading your dashboard…">
+        <span />
+      </FIUlinkAppShell>
     );
   }
 
   return (
-    <div className="page-shell">
-      {/* Header */}
-      <header className="app-fixed-header app-header-surface before:absolute before:inset-0 before:mesh-overlay before:opacity-30 before:pointer-events-none before:-z-10">
-        <div className="page-container flex items-center justify-between h-14 sm:h-16">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="w-9 h-9 rounded-xl gradient-accent flex items-center justify-center shadow-[var(--shadow-accent)] group-hover:shadow-[var(--shadow-lg)] transition-shadow">
-              <Shield className="w-4 h-4 text-accent-foreground" />
-            </div>
-            <span className="font-display font-bold text-lg text-foreground">FIU ID</span>
-          </Link>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            {canAccessAdmin && (
-              <Link
-                to="/admin"
-                className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/55 px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted/75 transition-colors"
-              >
-                Admin Panel
-              </Link>
-            )}
-            <div className="flex items-center gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-muted/60 border border-border/50 shadow-[var(--shadow-xs)]">
-              <div className="w-7 h-7 rounded-lg bg-accent/10 flex items-center justify-center">
-                <User className="w-3.5 h-3.5 text-accent" />
-              </div>
-              <span className="text-sm font-medium text-foreground hidden md:block max-w-[180px] truncate">
-                {session?.user.email ?? "Unknown user"}
-              </span>
-            </div>
-            <Button variant="ghost" size="icon" className="rounded-xl" onClick={handleLogout}>
-              <LogOut className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <div className="page-container pt-20 sm:pt-24 pb-28 sm:pb-8 md:pb-10 max-w-6xl">
-        <motion.div initial="hidden" animate="visible" variants={fadeIn} custom={0}>
-          <div className="app-page-intro">
-            <div className="flex items-center gap-3 mb-2">
-              <LayoutDashboard className="w-6 h-6 text-accent" />
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-foreground">Dashboard</h1>
-            </div>
-            <p className="text-muted-foreground">Manage your identity verification and connected wallets in one secure workspace.</p>
-          </div>
-        </motion.div>
-
-        {/* Status cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 mb-8 sm:mb-10">
+    <FIUlinkAppShell {...shellProps}>
+        <div className="fl-app-kpi-grid fl-app-kpi-grid-3">
           {[
             {
               label: "KYC Status",
@@ -665,23 +618,19 @@ const Dashboard = () => {
             },
           ].map((card, i) => (
             <motion.div key={card.label} initial="hidden" animate="visible" variants={fadeIn} custom={i + 1}>
-              <Card className="app-kpi-card rounded-2xl overflow-hidden">
-                <CardContent className="p-5 sm:p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="text-sm font-medium text-muted-foreground">{card.label}</span>
-                    <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${card.accent} flex items-center justify-center`}>
-                      <card.icon className={`w-5 h-5 ${card.iconClass}`} />
-                    </div>
+              <div className="fl-app-kpi">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="fl-app-kpi-label">{card.label}</span>
+                    <card.icon className={`w-5 h-5 ${card.iconClass}`} aria-hidden />
                   </div>
-                  <p className="font-display text-xl font-bold text-foreground">{card.value}</p>
-                </CardContent>
-              </Card>
+                  <p className="fl-app-kpi-value">{card.value}</p>
+              </div>
             </motion.div>
           ))}
         </div>
 
         <motion.div initial="hidden" animate="visible" variants={fadeIn} custom={4}>
-          <Card className="app-section-card rounded-2xl mb-8">
+          <Card className="fl-app-panel mb-8">
             <CardContent className="p-6 space-y-6">
               <div>
                 <h3 className="font-display font-bold text-lg text-foreground">Onboarding Actions</h3>
@@ -911,7 +860,7 @@ const Dashboard = () => {
                     : "N/A";
                   const config = statusConfig[walletStatus];
                   return (
-                    <Card key={wallet.id} className="app-section-card app-list-card rounded-xl">
+                    <Card key={wallet.id} className="fl-app-panel app-list-card rounded-xl">
                       <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div className="flex items-center gap-4 min-w-0">
                           <div className="w-11 h-11 rounded-xl bg-accent/8 border border-accent/10 flex items-center justify-center">
@@ -948,7 +897,7 @@ const Dashboard = () => {
                   );
                 })}
                 {(dashboardData?.linkedWallets.length ?? 0) === 0 && (
-                  <Card className="app-section-card rounded-xl">
+                  <Card className="fl-app-panel rounded-xl">
                     <CardContent className="app-empty-state">
                       <div className="mx-auto mb-3 w-11 h-11 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center">
                         <Wallet className="w-5 h-5 text-accent" />
@@ -977,7 +926,7 @@ const Dashboard = () => {
                   const disclosureStatus = disc.approvedByUser ? "approved" : "pending";
                   const config = statusConfig[disclosureStatus];
                   return (
-                    <Card key={disc.id} className="app-section-card app-list-card rounded-xl">
+                    <Card key={disc.id} className="fl-app-panel app-list-card rounded-xl">
                       <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div className="flex items-center gap-4 min-w-0">
                           <div className="w-11 h-11 rounded-xl bg-accent/8 border border-accent/10 flex items-center justify-center">
@@ -1021,7 +970,7 @@ const Dashboard = () => {
                   );
                 })}
                 {(dashboardData?.disclosureHistory.length ?? 0) === 0 && (
-                  <Card className="app-section-card rounded-xl">
+                  <Card className="fl-app-panel rounded-xl">
                     <CardContent className="app-empty-state">
                       <div className="mx-auto mb-3 w-11 h-11 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center">
                         <FileText className="w-5 h-5 text-accent" />
@@ -1037,8 +986,7 @@ const Dashboard = () => {
             </TabsContent>
           </Tabs>
         </motion.div>
-      </div>
-      <div className="app-mobile-actionbar">
+      <div className="fl-app-mobile-bar">
         <div className="flex items-center gap-2 overflow-x-auto pb-2">
           <Button
             variant={activeTab === "wallets" ? "accent" : "outline"}
@@ -1078,7 +1026,7 @@ const Dashboard = () => {
         onSelectWallet={handleConnectAndSignWallet}
         isConnecting={processingWallet}
       />
-    </div>
+    </FIUlinkAppShell>
   );
 };
 
