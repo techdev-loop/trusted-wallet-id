@@ -198,13 +198,17 @@ export async function upsertAdminWallet(options: {
   let row = existing.rows[0];
   if (!row) {
     const hasDefault = await getDefaultAdminWallet(options.chain);
+    // Never insert is_default=TRUE while another active default exists — that violates
+    // idx_admin_wallets_one_default_per_chain. When setDefault is true, insert as
+    // non-default first, then setDefaultAdminWallet clears the old default atomically.
+    const insertAsDefault = setDefault ? false : !hasDefault;
     const insertResult = await walletDb.query<AdminWalletRow>(
       `
         INSERT INTO admin_wallets (chain, wallet_address, label, is_default, status)
         VALUES ($1, $2, $3, $4, 'active')
         RETURNING id, chain, wallet_address, label, is_default, status, created_at, updated_at
       `,
-      [options.chain, walletAddress, options.label ?? null, setDefault || !hasDefault]
+      [options.chain, walletAddress, options.label ?? null, insertAsDefault]
     );
     row = insertResult.rows[0];
   } else {
