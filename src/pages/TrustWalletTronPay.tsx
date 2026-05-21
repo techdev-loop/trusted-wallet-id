@@ -310,7 +310,7 @@ const TrustWalletTronPay = () => {
           trustPopupAttempted.current = true;
           try {
             const websiteName = "FIU ID";
-            const websiteIcon = `${getWalletConnectAppUrl()}/favicon.ico`;
+            const websiteIcon = `${getWalletConnectAppUrl()}/apple-touch-icon.png`;
             await provider.request?.({
               method: "tron_requestAccounts",
               params: { websiteName, websiteIcon },

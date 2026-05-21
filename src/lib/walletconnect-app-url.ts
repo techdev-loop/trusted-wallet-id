@@ -28,5 +28,5 @@ export function getWalletConnectAppUrl(): string {
 export function getWalletConnectIconUrls(): string[] {
   const base = getWalletConnectAppUrl();
   if (!base) return [];
-  return [`${base}/favicon.ico`];
+  return [`${base}/apple-touch-icon.png`, `${base}/fiulink-icon.svg`];
 }
