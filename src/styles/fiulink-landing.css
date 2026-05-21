@@ -457,6 +457,13 @@
   }
 }
 
+#top,
+#platform,
+#compliance,
+#faqs {
+  scroll-margin-top: 96px;
+}
+
 .fl-hero {
   padding: 80px 0 110px;
 }

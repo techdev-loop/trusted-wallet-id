@@ -1,10 +1,26 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useState, type MouseEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FIULINK_SECTIONS, scrollToFiulinkSection } from "@/lib/fiulink-scroll";
 import "@/styles/fiulink-landing.css";
 import FIUlinkSiteChrome from "./FIUlinkSiteChrome";
 
 export default function FIUlinkLandingPage() {
   const [openFaq, setOpenFaq] = useState(0);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const scrollToPlatform = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    const sectionId = FIULINK_SECTIONS.platform;
+    if (location.pathname !== "/") {
+      navigate({ pathname: "/", hash: sectionId });
+      return;
+    }
+    if (location.hash !== `#${sectionId}`) {
+      navigate({ pathname: "/", hash: sectionId });
+    }
+    scrollToFiulinkSection(sectionId);
+  };
 
   const stats = [
     { num: "4.2M+", label: "Wallet records" },
@@ -123,7 +139,7 @@ export default function FIUlinkLandingPage() {
             <Link to="/auth?mode=signup" className="fl-btn fl-btn-primary">
               Request institutional access <span className="fl-arrow">→</span>
             </Link>
-            <a href="#platform" className="fl-btn fl-btn-secondary">
+            <a href={`#${FIULINK_SECTIONS.platform}`} className="fl-btn fl-btn-secondary" onClick={scrollToPlatform}>
               Explore the platform
             </a>
           </div>

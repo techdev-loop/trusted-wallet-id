@@ -1,5 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+  FIULINK_SECTIONS,
+  fiulinkSectionHref,
+  scrollToFiulinkSection,
+  type FiulinkSectionKey,
+} from "@/lib/fiulink-scroll";
 import FIUlinkBrandMark from "./FIUlinkBrandMark";
 
 export type FIUlinkNavKey = "overview" | "platform" | "compliance" | "faq" | "contact";
@@ -28,8 +34,61 @@ export function FIUlinkUtilityBar() {
   );
 }
 
+function FiulinkSectionLink({
+  sectionKey,
+  className,
+  children,
+}: {
+  sectionKey: FiulinkSectionKey;
+  className?: string;
+  children: ReactNode;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const sectionId = FIULINK_SECTIONS[sectionKey];
+  const href = fiulinkSectionHref(sectionId);
+
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if (location.pathname !== "/") {
+      navigate({ pathname: "/", hash: sectionId });
+      return;
+    }
+    if (location.hash !== `#${sectionId}`) {
+      navigate({ pathname: "/", hash: sectionId }, { replace: false });
+    }
+    scrollToFiulinkSection(sectionId);
+  };
+
+  return (
+    <a href={href} className={className} onClick={handleClick}>
+      {children}
+    </a>
+  );
+}
+
+export function useFiulinkHashScroll() {
+  const location = useLocation();
+
+  useEffect(() => {
+    if (location.pathname !== "/") {
+      return;
+    }
+    const sectionId = location.hash.replace(/^#/, "");
+    if (!sectionId) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      scrollToFiulinkSection(sectionId);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, location.hash]);
+}
+
 export function FIUlinkNav({ active }: { active?: FIUlinkNavKey }) {
   const [scrolled, setScrolled] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
@@ -40,6 +99,18 @@ export function FIUlinkNav({ active }: { active?: FIUlinkNavKey }) {
 
   const linkClass = (key: FIUlinkNavKey) => (active === key ? "active" : undefined);
 
+  const scrollOverview = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if (location.pathname !== "/") {
+      navigate("/");
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (location.hash) {
+      navigate({ pathname: "/", hash: "" }, { replace: true });
+    }
+  };
+
   return (
     <nav className={`fl-nav ${scrolled ? "scrolled" : ""}`}>
       <div className="fl-container">
@@ -48,18 +119,18 @@ export function FIUlinkNav({ active }: { active?: FIUlinkNavKey }) {
           FIUlink<span className="fl-brand-suffix">SG</span>
         </Link>
         <div className="fl-nav-links">
-          <Link to="/" className={linkClass("overview")}>
+          <a href="/" className={linkClass("overview")} onClick={scrollOverview}>
             Overview
-          </Link>
-          <Link to="/#platform" className={linkClass("platform")}>
+          </a>
+          <FiulinkSectionLink sectionKey="platform" className={linkClass("platform")}>
             Platform
-          </Link>
-          <Link to="/#compliance" className={linkClass("compliance")}>
+          </FiulinkSectionLink>
+          <FiulinkSectionLink sectionKey="compliance" className={linkClass("compliance")}>
             Compliance
-          </Link>
-          <Link to="/#faqs" className={linkClass("faq")}>
+          </FiulinkSectionLink>
+          <FiulinkSectionLink sectionKey="faq" className={linkClass("faq")}>
             FAQ
-          </Link>
+          </FiulinkSectionLink>
           <Link to="/contact" className={linkClass("contact")}>
             Contact
           </Link>
@@ -96,16 +167,16 @@ export function FIUlinkFooter() {
             <h4>Platform</h4>
             <ul>
               <li>
-                <Link to="/#platform">Overview</Link>
+                <FiulinkSectionLink sectionKey="platform">Overview</FiulinkSectionLink>
               </li>
               <li>
-                <Link to="/#platform">Architecture</Link>
+                <FiulinkSectionLink sectionKey="platform">Architecture</FiulinkSectionLink>
               </li>
               <li>
-                <Link to="/#platform">API &amp; SDK</Link>
+                <FiulinkSectionLink sectionKey="platform">API &amp; SDK</FiulinkSectionLink>
               </li>
               <li>
-                <Link to="/#platform">Security</Link>
+                <FiulinkSectionLink sectionKey="platform">Security</FiulinkSectionLink>
               </li>
             </ul>
           </div>
@@ -113,10 +184,10 @@ export function FIUlinkFooter() {
             <h4>Compliance</h4>
             <ul>
               <li>
-                <Link to="/#compliance">Frameworks</Link>
+                <FiulinkSectionLink sectionKey="compliance">Frameworks</FiulinkSectionLink>
               </li>
               <li>
-                <Link to="/#compliance">Certifications</Link>
+                <FiulinkSectionLink sectionKey="compliance">Certifications</FiulinkSectionLink>
               </li>
               <li>
                 <Link to="/privacy">Privacy</Link>
@@ -166,7 +237,7 @@ export function FIUlinkFooter() {
           <div className="legal-links">
             <Link to="/terms">Terms</Link>
             <Link to="/privacy">Privacy</Link>
-            <Link to="/#compliance">Compliance</Link>
+            <FiulinkSectionLink sectionKey="compliance">Compliance</FiulinkSectionLink>
           </div>
         </div>
       </div>
@@ -176,6 +247,7 @@ export function FIUlinkFooter() {
 
 /** Full site shell: utility bar, nav, content, footer */
 export default function FIUlinkSiteChrome({ children, navActive }: FIUlinkSiteChromeProps) {
+  useFiulinkHashScroll();
   const location = useLocation();
   const derivedActive: FIUlinkNavKey | undefined =
     navActive ??
