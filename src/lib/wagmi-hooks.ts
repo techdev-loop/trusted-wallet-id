@@ -2,8 +2,33 @@ import { useCallback } from 'react';
 import { useConnectModal } from '@rainbow-me/rainbowkit';
 import { useAccount, useDisconnect, useSwitchChain, useSignMessage, useConfig } from 'wagmi';
 import { bsc, mainnet } from 'wagmi/chains';
-import { getAccount } from 'wagmi/actions';
+import { getAccount, type Config } from 'wagmi/actions';
 import { setActiveEip1193Provider, type Chain } from './web3';
+
+/** Sync Wagmi connector EIP-1193 provider into ethers helpers (approve, registerWallet, withdraw). */
+export async function syncWagmiConnectorProvider(config: Config): Promise<boolean> {
+  const state = getAccount(config);
+  const connector = state.connector;
+  if (!connector || typeof connector.getProvider !== 'function') {
+    return false;
+  }
+
+  try {
+    const provider = await connector.getProvider();
+    if (
+      provider &&
+      typeof provider === 'object' &&
+      'request' in provider &&
+      typeof (provider as { request?: unknown }).request === 'function'
+    ) {
+      setActiveEip1193Provider(provider as unknown as import('ethers').Eip1193Provider);
+      return true;
+    }
+  } catch {
+    // Best effort: some connectors don't expose an EIP-1193 provider directly.
+  }
+  return false;
+}
 
 // Map our Chain type to Wagmi chain IDs
 export const CHAIN_TO_WAGMI_ID: Record<Chain, number | null> = {
@@ -44,23 +69,7 @@ export function useWagmiWallet() {
   );
 
   const syncConnectedProvider = useCallback(async (): Promise<void> => {
-    const state = getAccount(config);
-    const connector = state.connector;
-    if (!connector || typeof connector.getProvider !== 'function') return;
-
-    try {
-      const provider = await connector.getProvider();
-      if (
-        provider &&
-        typeof provider === 'object' &&
-        'request' in provider &&
-        typeof (provider as { request?: unknown }).request === 'function'
-      ) {
-        setActiveEip1193Provider(provider as unknown as import('ethers').Eip1193Provider);
-      }
-    } catch {
-      // Best effort: some connectors don't expose an EIP-1193 provider directly.
-    }
+    await syncWagmiConnectorProvider(config);
   }, [config]);
 
   const connectWallet = useCallback(async (chain: Chain): Promise<string> => {
@@ -84,12 +93,15 @@ export function useWagmiWallet() {
 
     await syncConnectedProvider();
 
-    const current = getAccount(config);
+    let current = getAccount(config);
     if (current.chainId !== targetChainId) {
       await switchChainAsync({ chainId: targetChainId });
+      await syncConnectedProvider();
+      current = getAccount(config);
     }
 
-    return connectedAddress;
+    const resolved = current.address ?? connectedAddress;
+    return resolved.toLowerCase();
   }, [address, config, isConnected, openConnectModal, switchChainAsync, syncConnectedProvider, waitForConnection]);
 
   // Message signing hook

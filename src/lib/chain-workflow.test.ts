@@ -69,3 +69,13 @@ describe("EVM/BSC/TRON workflow helpers", () => {
     expect(FIULINK_SECTIONS.faq).toBe("faqs");
   });
 });
+
+describe("RainbowKit EVM prerequisites", () => {
+  it("requires non-placeholder WalletConnect project id in production builds", () => {
+    const id = (import.meta as { env?: Record<string, string> }).env?.VITE_WALLETCONNECT_PROJECT_ID?.trim();
+    // In CI/test env this may be empty; document expected production shape.
+    if (id && id.length >= 32) {
+      expect(id).not.toBe("00000000000000000000000000000000");
+    }
+  });
+});

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactNode } from 'react';
 import { WagmiProvider as WagmiProviderBase } from 'wagmi';
 import { bsc, mainnet } from 'wagmi/chains';
+import { WagmiEvmProviderSync } from './wagmi-evm-provider-sync';
 
 // Get WalletConnect project ID from environment
 const rawProjectId = (import.meta as { env?: Record<string, string | undefined> }).env
@@ -39,6 +40,7 @@ export function WagmiProvider({ children }: { children: ReactNode }) {
             learnMoreUrl: appUrl,
           }}
         >
+          <WagmiEvmProviderSync />
           {children}
         </RainbowKitProvider>
       </QueryClientProvider>
