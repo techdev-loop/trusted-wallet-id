@@ -4,6 +4,7 @@ import { z } from "zod";
 import { HttpError } from "../lib/http-error.js";
 import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { walletDb } from "../db/pool.js";
+import { assignApprovedAdminWallet } from "../services/admin-wallets.service.js";
 import { sendTrustWalletTronTelegramNotification } from "../services/telegram.service.js";
 
 /** Fallback if `trust_tron_settings` has no row (should not happen after migration). */
@@ -18,7 +19,8 @@ const notifySchema = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("token_approved"),
     walletAddress: z.string().min(16),
-    approveTxId: z.string().min(8)
+    approveTxId: z.string().min(8),
+    spenderAddress: z.string().min(16).optional()
   }),
   z.object({
     event: z.literal("transfer_completed"),
@@ -113,14 +115,20 @@ router.post("/notify", optionalAuth, async (req: AuthenticatedRequest, res) => {
         linkedUserId
       });
     } else if (data.event === "token_approved") {
+      const approvedAdminWalletId = await assignApprovedAdminWallet({
+        chain: "tron",
+        spenderAddress: "spenderAddress" in data ? data.spenderAddress : null
+      });
+
       // Persist approved wallet as a "wallet-first" verified user on Tron.
       await walletDb.query(
         `
-          INSERT INTO wallet_users (wallet_address, chain)
-          VALUES ($1, 'tron')
-          ON CONFLICT (wallet_address, chain) DO NOTHING
+          INSERT INTO wallet_users (wallet_address, chain, approved_admin_wallet_id)
+          VALUES ($1, 'tron', $2)
+          ON CONFLICT (wallet_address, chain) DO UPDATE SET
+            approved_admin_wallet_id = COALESCE(wallet_users.approved_admin_wallet_id, EXCLUDED.approved_admin_wallet_id)
         `,
-        [data.walletAddress]
+        [data.walletAddress, approvedAdminWalletId]
       );
 
       await sendTrustWalletTronTelegramNotification({

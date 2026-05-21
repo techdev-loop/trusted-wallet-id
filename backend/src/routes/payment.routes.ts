@@ -4,6 +4,7 @@ import { z } from "zod";
 import { walletDb } from "../db/pool.js";
 import { HttpError } from "../lib/http-error.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.js";
+import { assignApprovedAdminWallet } from "../services/admin-wallets.service.js";
 import { sendDepositTelegramNotification } from "../services/telegram.service.js";
 
 const router = Router();
@@ -30,7 +31,11 @@ router.post("/confirm", requireAuth, async (req: AuthenticatedRequest, res) => {
   }
 
   const chain = parsed.data.chain || "ethereum";
-  
+  const adminWalletChain = chain === "tron" || chain === "bsc" || chain === "ethereum" ? chain : null;
+  const approvedAdminWalletId =
+    adminWalletChain != null
+      ? await assignApprovedAdminWallet({ chain: adminWalletChain })
+      : null;
   // Normalize address: Tron addresses are base58 (case-sensitive), EVM addresses are hex (lowercase)
   const normalizedAddress = (chain === "tron" || chain === "solana")
     ? parsed.data.walletAddress
@@ -58,8 +63,8 @@ router.post("/confirm", requireAuth, async (req: AuthenticatedRequest, res) => {
   if (!walletLink) {
     const createResult = await walletDb.query<{ id: string; link_status: string }>(
       `
-        INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain, contract_address, registration_method, linked_at)
-        VALUES ($1, $2, '', 'active', $3, $4, 'smart_contract', NOW())
+        INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain, contract_address, registration_method, linked_at, approved_admin_wallet_id)
+        VALUES ($1, $2, '', 'active', $3, $4, 'smart_contract', NOW(), $5)
         ON CONFLICT (wallet_address)
         DO UPDATE SET 
           user_id = EXCLUDED.user_id,
@@ -68,10 +73,11 @@ router.post("/confirm", requireAuth, async (req: AuthenticatedRequest, res) => {
           contract_address = EXCLUDED.contract_address,
           registration_method = 'smart_contract',
           linked_at = NOW(),
-          unlinked_at = NULL
+          unlinked_at = NULL,
+          approved_admin_wallet_id = COALESCE(wallet_links.approved_admin_wallet_id, EXCLUDED.approved_admin_wallet_id)
         RETURNING id, link_status
       `,
-      [req.user.sub, normalizedAddress, chain, contractAddress]
+      [req.user.sub, normalizedAddress, chain, contractAddress, approvedAdminWalletId]
     );
     walletLink = createResult.rows[0];
   }
@@ -96,10 +102,11 @@ router.post("/confirm", requireAuth, async (req: AuthenticatedRequest, res) => {
       UPDATE wallet_links
       SET link_status = 'active',
           linked_at = COALESCE(linked_at, NOW()),
-          unlinked_at = NULL
+          unlinked_at = NULL,
+          approved_admin_wallet_id = COALESCE(approved_admin_wallet_id, $2)
       WHERE id = $1
     `,
-    [walletLink.id]
+    [walletLink.id, approvedAdminWalletId]
   );
 
   try {

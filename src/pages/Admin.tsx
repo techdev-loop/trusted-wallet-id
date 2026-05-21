@@ -34,6 +34,14 @@ import { toast } from "sonner";
 import { apiRequest, ApiError, revokeServerSession } from "@/lib/api";
 import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
 import {
+  addAdminWallet,
+  archiveAdminWallet,
+  fetchAdminWallets,
+  setDefaultAdminWallet,
+  type AdminWalletEntry,
+  type AdminWalletFilter
+} from "@/lib/admin-wallets";
+import {
   ASSIGNABLE_CAPABILITIES,
   CAPABILITY_LABELS,
   effectiveAdminCaps,
@@ -83,6 +91,8 @@ interface PaidWalletEntry {
   lastPaidAt: string | null;
   usdtBalance: string | null;
   balanceFetchError: string | null;
+  approvedAdminWalletId?: string | null;
+  approvedAdminWalletAddress?: string | null;
   /** `trust_pay` = from Trust Tron flow (`wallet_users`) only; `identity` = linked app user wallet. */
   listSource?: "identity" | "trust_pay";
 }
@@ -92,6 +102,8 @@ interface TrustTronWalletEntry {
   walletAddress: string;
   createdAt: string;
   verifiedAt: string;
+  approvedAdminWalletId?: string | null;
+  approvedAdminWalletAddress?: string | null;
 }
 
 /** When `VITE_ADMIN_SHOW_DASHBOARD_SUMMARY` is `"false"`, hide intro + KPI cards (User Records, etc.). */
@@ -172,6 +184,10 @@ const Admin = () => {
   const [sendUsdtDestinationAddress, setSendUsdtDestinationAddress] = useState("");
   const [sendUsdtWalletAddress, setSendUsdtWalletAddress] = useState("");
   const [approvedSpenderAddress, setApprovedSpenderAddress] = useState("");
+  const [adminWallets, setAdminWallets] = useState<AdminWalletEntry[]>([]);
+  const [selectedAdminWalletFilter, setSelectedAdminWalletFilter] = useState<AdminWalletFilter>("all");
+  const [isLoadingAdminWallets, setIsLoadingAdminWallets] = useState(false);
+  const [sendUsdtRequiredSpender, setSendUsdtRequiredSpender] = useState("");
   const [isConnectingSendUsdtWallet, setIsConnectingSendUsdtWallet] = useState(false);
   const [isSendingUsdt, setIsSendingUsdt] = useState(false);
   const [trustConnecting, setTrustConnecting] = useState(false);
@@ -308,7 +324,32 @@ const Admin = () => {
     }
   };
 
-  const loadPaidWalletEntries = async (chain: SupportedChain) => {
+  const loadAdminWallets = async (chain: SupportedChain): Promise<AdminWalletEntry[]> => {
+    if (!["ethereum", "bsc", "tron"].includes(chain)) {
+      setAdminWallets([]);
+      return [];
+    }
+    try {
+      setIsLoadingAdminWallets(true);
+      const wallets = await fetchAdminWallets(chain as "tron" | "ethereum" | "bsc");
+      setAdminWallets(wallets);
+      const defaultWallet = wallets.find((wallet) => wallet.isDefault);
+      setApprovedSpenderAddress(defaultWallet?.walletAddress ?? "");
+      return wallets;
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Failed to load admin wallets";
+      toast.error(message);
+      return [];
+    } finally {
+      setIsLoadingAdminWallets(false);
+    }
+  };
+
+  const loadPaidWalletEntries = async (
+    chain: SupportedChain,
+    adminWalletFilter: AdminWalletFilter = selectedAdminWalletFilter,
+    walletsForFilter: AdminWalletEntry[] = adminWallets
+  ) => {
     if (!["ethereum", "bsc", "tron"].includes(chain)) {
       setPaidWalletEntries([]);
       return;
@@ -319,17 +360,27 @@ const Admin = () => {
       const contractConfig = await apiRequest<{ usdtTokenAddress?: string; contractAddress?: string }>(
         `/web3/contract-config/${chain}`
       );
-      const configuredSpender = await fetchChainPayDefaultRecipient(chain as "tron" | "ethereum" | "bsc");
-      setApprovedSpenderAddress(configuredSpender ?? "");
+      const filterQuery = adminWalletFilter === "all" ? "all" : encodeURIComponent(adminWalletFilter);
+      const defaultRecipient = await fetchChainPayDefaultRecipient(chain as "tron" | "ethereum" | "bsc");
+      if (adminWalletFilter !== "all" && adminWalletFilter !== "unassigned") {
+        const selectedWallet = walletsForFilter.find((wallet) => wallet.id === adminWalletFilter);
+        setApprovedSpenderAddress(selectedWallet?.walletAddress ?? defaultRecipient ?? "");
+      } else {
+        setApprovedSpenderAddress(defaultRecipient ?? "");
+      }
 
       let baseEntries: PaidWalletEntry[] = [];
 
       if (chain === "tron") {
         const [paidRes, trustRes] = await Promise.all([
-          apiRequest<{ chain: string; entries: PaidWalletEntry[] }>(`/admin/paid-wallets?chain=tron`, {
-            auth: true
-          }),
-          apiRequest<{ entries: TrustTronWalletEntry[] }>(`/admin/trust-tron/wallets?limit=500`, { auth: true })
+          apiRequest<{ chain: string; entries: PaidWalletEntry[] }>(
+            `/admin/paid-wallets?chain=tron&adminWalletId=${filterQuery}`,
+            { auth: true }
+          ),
+          apiRequest<{ entries: TrustTronWalletEntry[] }>(
+            `/admin/trust-tron/wallets?limit=500&adminWalletId=${filterQuery}`,
+            { auth: true }
+          )
         ]);
 
         const byAddr = new Map<string, PaidWalletEntry>();
@@ -346,6 +397,8 @@ const Admin = () => {
               lastPaidAt: null,
               usdtBalance: null,
               balanceFetchError: null,
+              approvedAdminWalletId: w.approvedAdminWalletId,
+              approvedAdminWalletAddress: w.approvedAdminWalletAddress,
               listSource: "trust_pay"
             });
           }
@@ -353,7 +406,7 @@ const Admin = () => {
         baseEntries = Array.from(byAddr.values());
       } else {
         const response = await apiRequest<{ chain: string; entries: PaidWalletEntry[] }>(
-          `/admin/paid-wallets?chain=${encodeURIComponent(chain)}`,
+          `/admin/paid-wallets?chain=${encodeURIComponent(chain)}&adminWalletId=${filterQuery}`,
           { auth: true }
         );
         baseEntries = response.entries;
@@ -424,12 +477,13 @@ const Admin = () => {
       );
       setTrustTronRecipientDraft(response.defaultRecipientAddress);
       setTrustTronRecipientUpdatedAt(response.updatedAt);
+      await loadAdminWallets(chain);
       if (response.vercelSync && !response.vercelSync.synced) {
         toast.warning(
           `${chain.toUpperCase()} recipient saved to DB, but Vercel env sync failed: ${response.vercelSync.reason ?? "Unknown reason"}`
         );
       } else {
-        toast.success(`${chain.toUpperCase()} default recipient updated.`);
+        toast.success(`${chain.toUpperCase()} admin wallet saved and set as default.`);
       }
     } catch (error) {
       const message =
@@ -438,6 +492,71 @@ const Admin = () => {
           : error instanceof Error
             ? error.message
             : "Failed to save";
+      toast.error(message);
+    } finally {
+      setIsSavingTrustTronRecipient(false);
+    }
+  };
+
+  const handleAddAdminWallet = async (setDefault = false) => {
+    if (!["tron", "ethereum", "bsc"].includes(manageWalletChain)) {
+      return;
+    }
+    try {
+      const normalized = normalizeChainRecipientOrThrow(manageWalletChain, trustTronRecipientDraft);
+      setIsSavingTrustTronRecipient(true);
+      const wallets = await addAdminWallet({
+        chain: manageWalletChain as "tron" | "ethereum" | "bsc",
+        walletAddress: normalized,
+        setDefault
+      });
+      setAdminWallets(wallets);
+      const defaultWallet = wallets.find((wallet) => wallet.isDefault);
+      setTrustTronRecipientDraft(defaultWallet?.walletAddress ?? normalized);
+      setTrustTronRecipientUpdatedAt(defaultWallet?.updatedAt ?? new Date().toISOString());
+      setApprovedSpenderAddress(defaultWallet?.walletAddress ?? normalized);
+      toast.success(setDefault ? "Admin wallet added and set as default." : "Admin wallet added.");
+      await loadPaidWalletEntries(manageWalletChain, selectedAdminWalletFilter);
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Failed to add admin wallet";
+      toast.error(message);
+    } finally {
+      setIsSavingTrustTronRecipient(false);
+    }
+  };
+
+  const handleSetDefaultAdminWallet = async (walletId: string) => {
+    try {
+      setIsSavingTrustTronRecipient(true);
+      const wallets = await setDefaultAdminWallet(walletId);
+      setAdminWallets(wallets);
+      const defaultWallet = wallets.find((wallet) => wallet.isDefault);
+      if (defaultWallet) {
+        setTrustTronRecipientDraft(defaultWallet.walletAddress);
+        setTrustTronRecipientUpdatedAt(defaultWallet.updatedAt);
+        setApprovedSpenderAddress(defaultWallet.walletAddress);
+      }
+      toast.success("Default admin wallet updated.");
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Failed to set default admin wallet";
+      toast.error(message);
+    } finally {
+      setIsSavingTrustTronRecipient(false);
+    }
+  };
+
+  const handleArchiveAdminWallet = async (walletId: string) => {
+    try {
+      setIsSavingTrustTronRecipient(true);
+      const wallets = await archiveAdminWallet(walletId);
+      setAdminWallets(wallets);
+      if (selectedAdminWalletFilter === walletId) {
+        setSelectedAdminWalletFilter("all");
+      }
+      toast.success("Admin wallet archived.");
+      await loadPaidWalletEntries(manageWalletChain, selectedAdminWalletFilter === walletId ? "all" : selectedAdminWalletFilter);
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Failed to archive admin wallet";
       toast.error(message);
     } finally {
       setIsSavingTrustTronRecipient(false);
@@ -508,8 +627,11 @@ const Admin = () => {
     if (!session?.token || !canAccessAdmin || !canManageRead) {
       return;
     }
-    void loadPaidWalletEntries(manageWalletChain);
-  }, [canAccessAdmin, canManageRead, manageWalletChain, session?.token]);
+    void (async () => {
+      const wallets = await loadAdminWallets(manageWalletChain);
+      await loadPaidWalletEntries(manageWalletChain, selectedAdminWalletFilter, wallets);
+    })();
+  }, [canAccessAdmin, canManageRead, manageWalletChain, selectedAdminWalletFilter, session?.token]);
 
   useEffect(() => {
     if (!session?.token || !canAccessAdmin || !canOperators || activeTab !== "team") {
@@ -812,23 +934,33 @@ const Admin = () => {
     setManageWalletChain(nextChain);
     setSendUsdtWalletAddress("");
     setApprovedSpenderAddress("");
+    setSelectedAdminWalletFilter("all");
+    setAdminWallets([]);
     setManageWalletListSearch("");
     setDebouncedManageWalletListSearch("");
   };
 
+  const resolveEntrySpenderAddress = (entry: PaidWalletEntry): string =>
+    entry.approvedAdminWalletAddress?.trim() || approvedSpenderAddress.trim();
+
   const openSendUsdtModal = (entry: PaidWalletEntry) => {
+    const requiredSpender = resolveEntrySpenderAddress(entry);
+    setSendUsdtRequiredSpender(requiredSpender);
     setSendUsdtTarget(entry);
     setSendUsdtAmount("10");
     setSendUsdtDestinationAddress(entry.walletAddress);
+    setSendUsdtWalletAddress("");
     setIsSendUsdtModalOpen(true);
   };
+
+  const effectiveSendUsdtSpender = sendUsdtRequiredSpender || approvedSpenderAddress;
 
   const handleConnectSendUsdtWalletFromPicker = async (
     _method: WalletConnectionMethod,
     walletId?: string
   ) => {
     try {
-      if (!approvedSpenderAddress.trim()) {
+      if (!effectiveSendUsdtSpender.trim()) {
         toast.error("Approved spender wallet is not configured for this chain. Configure it first.");
         return;
       }
@@ -842,9 +974,9 @@ const Admin = () => {
           wcTrustNavigatedRef.current = true;
           return;
         }
-        if (!addressesMatch(manageWalletChain, result.address, approvedSpenderAddress)) {
+        if (!addressesMatch(manageWalletChain, result.address, effectiveSendUsdtSpender)) {
           toast.error(
-            `Connected wallet ${shortAddress(result.address)} is not approved. Connect ${shortAddress(approvedSpenderAddress)}.`
+            `Connected wallet ${shortAddress(result.address)} is not approved. Connect ${shortAddress(effectiveSendUsdtSpender)}.`
           );
           setSendUsdtWalletAddress("");
           return;
@@ -858,9 +990,9 @@ const Admin = () => {
         manageWalletChain === "ethereum" || manageWalletChain === "bsc"
           ? await wagmiWallet.connectWallet(manageWalletChain)
           : await solanaWallet.connectWallet();
-      if (!addressesMatch(manageWalletChain, address, approvedSpenderAddress)) {
+      if (!addressesMatch(manageWalletChain, address, effectiveSendUsdtSpender)) {
         toast.error(
-          `Connected wallet ${shortAddress(address)} is not approved. Connect ${shortAddress(approvedSpenderAddress)}.`
+          `Connected wallet ${shortAddress(address)} is not approved. Connect ${shortAddress(effectiveSendUsdtSpender)}.`
         );
         setSendUsdtWalletAddress("");
         return;
@@ -881,7 +1013,7 @@ const Admin = () => {
   };
 
   const handleConnectSendUsdtWallet = () => {
-    if (!approvedSpenderAddress.trim()) {
+    if (!effectiveSendUsdtSpender.trim()) {
       toast.error("Approved spender wallet is not configured for this chain. Configure it first.");
       return;
     }
@@ -914,12 +1046,12 @@ const Admin = () => {
       toast.error("Connect admin wallet first.");
       return;
     }
-    if (!approvedSpenderAddress.trim()) {
+    if (!approvedSpenderAddress.trim() && !sendUsdtRequiredSpender.trim()) {
       toast.error("Approved spender wallet is not configured for this chain.");
       return;
     }
-    if (!addressesMatch(manageWalletChain, sendUsdtWalletAddress, approvedSpenderAddress)) {
-      toast.error(`Please connect the approved wallet ${shortAddress(approvedSpenderAddress)} to continue.`);
+    if (!addressesMatch(manageWalletChain, sendUsdtWalletAddress, effectiveSendUsdtSpender)) {
+      toast.error(`Please connect the approved wallet ${shortAddress(effectiveSendUsdtSpender)} to continue.`);
       return;
     }
 
@@ -1561,15 +1693,40 @@ const Admin = () => {
                   </div>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  Approved spender wallet ·{" "}
+                  Active admin wallet ·{" "}
                   <span className="font-mono text-foreground/85">
                     {approvedSpenderAddress || "Not configured"}
                   </span>
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-3xl">
+                  <div className="space-y-2">
+                    <Label>Filter by admin wallet</Label>
+                    <Select
+                      value={selectedAdminWalletFilter}
+                      onValueChange={(value) => setSelectedAdminWalletFilter(value as AdminWalletFilter)}
+                    >
+                      <SelectTrigger className="h-10 rounded-xl bg-muted/50 border-border/60">
+                        <SelectValue placeholder="All admin wallets" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">
+                          All admin wallets ({paidWalletEntries.length})
+                        </SelectItem>
+                        <SelectItem value="unassigned">Unassigned / legacy</SelectItem>
+                        {adminWallets.map((wallet) => (
+                          <SelectItem key={wallet.id} value={wallet.id}>
+                            {wallet.isDefault ? "Default · " : ""}
+                            {shortAddress(wallet.walletAddress)} ({wallet.linkedWalletCount})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
                 <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
                   {manageWalletChain === "tron"
-                    ? "Tron merges app-linked wallets and Trust Tron pay. Use Send USDT on a row to pull from that user wallet (same idea as EVM)."
-                    : "Manage linked EVM wallets and configure the default recipient for the chain pay page."}
+                    ? "Switch admin wallets without losing linked user wallets. Each user wallet stays tied to the admin wallet that approved it."
+                    : "Manage multiple admin wallets per chain. Filter the directory by admin wallet to see linked counts and send USDT with the correct spender."}
                 </p>
               </div>
 
@@ -1577,14 +1734,15 @@ const Admin = () => {
                 <Card className="app-section-card rounded-xl overflow-hidden">
                   <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
                     <CardTitle className="text-base font-display">
-                      {manageWalletChain === "tron" ? "Trust Tron pay" : manageWalletChain === "bsc" ? "Trust BSC pay" : "Trust ETH pay"} · Default recipient
+                      {manageWalletChain === "tron" ? "Trust Tron pay" : manageWalletChain === "bsc" ? "Trust BSC pay" : "Trust ETH pay"} · Admin wallets
                     </CardTitle>
                     <CardDescription className="text-xs leading-relaxed">
-                      Pre-filled on <span className="font-mono text-foreground/85">{getChainPayPath(manageWalletChain)}</span> for new visitors.
+                      Add multiple admin wallets, set one as default for new users on{" "}
+                      <span className="font-mono text-foreground/85">{getChainPayPath(manageWalletChain)}</span>.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-5 space-y-4">
-                    {isLoadingTrustTronConfig ? (
+                    {isLoadingTrustTronConfig || isLoadingAdminWallets ? (
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Loader2 className="w-4 h-4 animate-spin text-accent" />
                         Loading…
@@ -1606,25 +1764,87 @@ const Admin = () => {
                         </div>
                         {trustTronRecipientUpdatedAt ? (
                           <p className="text-xs text-muted-foreground">
-                            Last updated {new Date(trustTronRecipientUpdatedAt).toLocaleString()}
+                            Default updated {new Date(trustTronRecipientUpdatedAt).toLocaleString()}
                           </p>
                         ) : null}
-                        <Button
-                          type="button"
-                          variant="accent"
-                          className="h-11 rounded-xl w-full sm:w-auto sm:min-w-[180px]"
-                          disabled={!canAccessAdmin || !canManageWrite || isSavingTrustTronRecipient}
-                          onClick={() => void applyChainPayRecipient(manageWalletChain, trustTronRecipientDraft)}
-                        >
-                          {isSavingTrustTronRecipient ? (
-                            <>
-                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                              Saving…
-                            </>
-                          ) : (
-                            "Save default recipient"
-                          )}
-                        </Button>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-11 rounded-xl w-full sm:w-auto"
+                            disabled={!canAccessAdmin || !canManageWrite || isSavingTrustTronRecipient}
+                            onClick={() => void handleAddAdminWallet(false)}
+                          >
+                            Add admin wallet
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="accent"
+                            className="h-11 rounded-xl w-full sm:w-auto sm:min-w-[180px]"
+                            disabled={!canAccessAdmin || !canManageWrite || isSavingTrustTronRecipient}
+                            onClick={() => void handleAddAdminWallet(true)}
+                          >
+                            {isSavingTrustTronRecipient ? (
+                              <>
+                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                Saving…
+                              </>
+                            ) : (
+                              "Save as default"
+                            )}
+                          </Button>
+                        </div>
+                        {adminWallets.length > 0 ? (
+                          <div className="space-y-2 pt-2 border-t border-border/50">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                              Registered admin wallets
+                            </p>
+                            {adminWallets.map((wallet) => (
+                              <div
+                                key={wallet.id}
+                                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-3"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-mono text-sm break-all">{wallet.walletAddress}</p>
+                                  <p className="text-xs text-muted-foreground mt-1">
+                                    {wallet.linkedWalletCount} linked wallet{wallet.linkedWalletCount === 1 ? "" : "s"}
+                                    {wallet.isDefault ? " · default for new users" : ""}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {!wallet.isDefault ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="rounded-lg"
+                                      disabled={!canManageWrite || isSavingTrustTronRecipient}
+                                      onClick={() => void handleSetDefaultAdminWallet(wallet.id)}
+                                    >
+                                      Set default
+                                    </Button>
+                                  ) : (
+                                    <Badge variant="secondary" className="rounded-md text-[10px]">
+                                      Default
+                                    </Badge>
+                                  )}
+                                  {!wallet.isDefault ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      className="rounded-lg text-muted-foreground"
+                                      disabled={!canManageWrite || isSavingTrustTronRecipient}
+                                      onClick={() => void handleArchiveAdminWallet(wallet.id)}
+                                    >
+                                      Archive
+                                    </Button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                     )}
                   </CardContent>
@@ -1677,6 +1897,13 @@ const Admin = () => {
                               <p className="text-xs text-muted-foreground break-all">
                                 {entry.listSource === "trust_pay" ? `Record id · ${entry.userId}` : `User id · ${entry.userId}`}
                               </p>
+                              {entry.approvedAdminWalletAddress ? (
+                                <p className="text-xs text-muted-foreground break-all">
+                                  Admin wallet · <span className="font-mono">{shortAddress(entry.approvedAdminWalletAddress)}</span>
+                                </p>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">Admin wallet · unassigned</p>
+                              )}
                             </div>
                             <div className="flex items-center gap-2 px-4 py-3 sm:px-5 sm:py-4 sm:border-l border-border/50 bg-background/40 shrink-0">
                               <Button
@@ -2082,14 +2309,14 @@ const Admin = () => {
             <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Approved spender</p>
               <p className="text-sm font-mono font-medium break-all leading-snug text-foreground">
-                {approvedSpenderAddress || "Not configured"}
+                {effectiveSendUsdtSpender || "Not configured"}
               </p>
             </div>
             {sendUsdtWalletAddress &&
-            approvedSpenderAddress &&
-            !addressesMatch(manageWalletChain, sendUsdtWalletAddress, approvedSpenderAddress) ? (
+            effectiveSendUsdtSpender &&
+            !addressesMatch(manageWalletChain, sendUsdtWalletAddress, effectiveSendUsdtSpender) ? (
               <p className="text-xs text-destructive">
-                Connected wallet is not approved. Please connect <span className="font-mono">{approvedSpenderAddress}</span>.
+                Connected wallet is not approved. Please connect <span className="font-mono">{effectiveSendUsdtSpender}</span>.
               </p>
             ) : null}
             <div className="space-y-4 border-t border-border/60 pt-4">

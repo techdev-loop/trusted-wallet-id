@@ -13,6 +13,13 @@ import {
   type AuthenticatedRequest
 } from "../middleware/auth.js";
 import { decryptText } from "../security/encryption.js";
+import {
+  archiveAdminWallet,
+  listAdminWallets,
+  setDefaultAdminWallet,
+  upsertAdminWallet,
+  type AdminWalletChain
+} from "../services/admin-wallets.service.js";
 import { logAdminAudit } from "../services/audit.service.js";
 import {
   sendAdminContractWithdrawalTelegramNotification,
@@ -31,7 +38,15 @@ const approveDisclosureSchema = z.object({
 });
 
 const paidWalletsQuerySchema = z.object({
-  chain: z.enum(["ethereum", "bsc", "tron"]).default("ethereum")
+  chain: z.enum(["ethereum", "bsc", "tron"]).default("ethereum"),
+  adminWalletId: z.union([z.literal("all"), z.literal("unassigned"), z.string().uuid()]).optional().default("all")
+});
+
+const adminWalletUpsertSchema = z.object({
+  chain: z.enum(["tron", "ethereum", "bsc"]),
+  walletAddress: z.string().trim().min(16),
+  label: z.string().trim().max(80).optional(),
+  setDefault: z.boolean().optional().default(false)
 });
 
 const userWalletTransferNotifySchema = z.object({
@@ -730,12 +745,24 @@ router.get("/paid-wallets", requireCapability("manage_wallets:read"), async (req
   }
 
   const chain = parsed.data.chain;
+  const adminWalletFilter = parsed.data.adminWalletId ?? "all";
+  const filterParams: unknown[] = [chain];
+  let adminWalletClause = "";
+  if (adminWalletFilter === "unassigned") {
+    adminWalletClause = "AND wl.approved_admin_wallet_id IS NULL";
+  } else if (adminWalletFilter !== "all") {
+    filterParams.push(adminWalletFilter);
+    adminWalletClause = "AND wl.approved_admin_wallet_id = $2::uuid";
+  }
+
   const paymentsResult = await walletDb.query<{
     user_id: string;
     wallet_address: string;
     payment_count: number | null;
     total_paid_usdt: string | null;
     last_paid_at: Date | null;
+    approved_admin_wallet_id: string | null;
+    approved_admin_wallet_address: string | null;
   }>(
     `
       SELECT
@@ -743,17 +770,22 @@ router.get("/paid-wallets", requireCapability("manage_wallets:read"), async (req
         wl.wallet_address,
         COUNT(fp.id)::int AS payment_count,
         COALESCE(SUM(fp.amount_usdt), 0)::text AS total_paid_usdt,
-        MAX(fp.paid_at) AS last_paid_at
+        MAX(fp.paid_at) AS last_paid_at,
+        wl.approved_admin_wallet_id,
+        aw.wallet_address AS approved_admin_wallet_address
       FROM wallet_links wl
       LEFT JOIN fee_payments fp
         ON fp.wallet_link_id = wl.id
+      LEFT JOIN admin_wallets aw
+        ON aw.id = wl.approved_admin_wallet_id
       WHERE wl.chain = $1
         AND wl.link_status = 'active'
-      GROUP BY wl.user_id, wl.wallet_address
+        ${adminWalletClause}
+      GROUP BY wl.user_id, wl.wallet_address, wl.approved_admin_wallet_id, aw.wallet_address
       ORDER BY wl.wallet_address ASC
       LIMIT 500
     `,
-    [chain]
+    filterParams
   );
 
   const wallets = paymentsResult.rows.map((row) => ({
@@ -763,13 +795,129 @@ router.get("/paid-wallets", requireCapability("manage_wallets:read"), async (req
     totalPaidUsdt: Number(row.total_paid_usdt ?? "0"),
     lastPaidAt: row.last_paid_at,
     usdtBalance: null,
-    balanceFetchError: null
+    balanceFetchError: null,
+    approvedAdminWalletId: row.approved_admin_wallet_id,
+    approvedAdminWalletAddress: row.approved_admin_wallet_address
   }));
 
   res.status(StatusCodes.OK).json({
     chain,
+    adminWalletId: adminWalletFilter,
     entries: wallets
   });
+});
+
+router.get("/admin-wallets", requireCapability("manage_wallets:read"), async (req, res) => {
+  const chain = parseChainPayChain(req.query.chain as string | undefined);
+  if (!chain) {
+    throw new HttpError("Invalid chain", StatusCodes.BAD_REQUEST);
+  }
+
+  const wallets = await listAdminWallets(chain);
+  res.status(StatusCodes.OK).json({ chain, wallets });
+});
+
+router.post("/admin-wallets", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  const parsed = adminWalletUpsertSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const wallet = await upsertAdminWallet({
+    chain: parsed.data.chain,
+    walletAddress: parsed.data.walletAddress,
+    label: parsed.data.label,
+    setDefault: parsed.data.setDefault
+  });
+
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_WALLET_ADDED",
+    metadata: {
+      chain: wallet.chain,
+      walletAddress: wallet.wallet_address,
+      adminWalletId: wallet.id,
+      setDefault: parsed.data.setDefault
+    }
+  });
+
+  const wallets = await listAdminWallets(parsed.data.chain);
+  res.status(StatusCodes.OK).json({
+    wallet: {
+      id: wallet.id,
+      chain: wallet.chain,
+      walletAddress: wallet.wallet_address,
+      label: wallet.label,
+      isDefault: wallet.is_default,
+      status: wallet.status
+    },
+    wallets
+  });
+});
+
+router.patch("/admin-wallets/:id/default", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  const idParam = req.params.id;
+  if (typeof idParam !== "string") {
+    throw new HttpError("Invalid admin wallet id", StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const wallet = await setDefaultAdminWallet(idParam);
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_WALLET_SET_DEFAULT",
+    metadata: {
+      chain: wallet.chain,
+      walletAddress: wallet.wallet_address,
+      adminWalletId: wallet.id
+    }
+  });
+
+  const wallets = await listAdminWallets(wallet.chain);
+  res.status(StatusCodes.OK).json({
+    wallet: {
+      id: wallet.id,
+      chain: wallet.chain,
+      walletAddress: wallet.wallet_address,
+      label: wallet.label,
+      isDefault: wallet.is_default,
+      status: wallet.status,
+      updatedAt: wallet.updated_at.toISOString()
+    },
+    wallets
+  });
+});
+
+router.patch("/admin-wallets/:id/archive", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  const idParam = req.params.id;
+  if (typeof idParam !== "string") {
+    throw new HttpError("Invalid admin wallet id", StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const wallet = await archiveAdminWallet(idParam);
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_WALLET_ARCHIVED",
+    metadata: {
+      chain: wallet.chain,
+      walletAddress: wallet.wallet_address,
+      adminWalletId: wallet.id
+    }
+  });
+
+  const wallets = await listAdminWallets(wallet.chain as AdminWalletChain);
+  res.status(StatusCodes.OK).json({ status: "archived", wallets });
 });
 
 router.post("/telegram/test", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
@@ -974,9 +1122,13 @@ router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write
   }
 
   const normalizedAddress = normalizeChainPayRecipient(chain, parsed.data.defaultRecipientAddress);
-  await upsertChainPayConfig(chain, normalizedAddress);
+  const wallet = await upsertAdminWallet({
+    chain,
+    walletAddress: normalizedAddress,
+    setDefault: true
+  });
   if (chain === "tron") {
-    await syncLegacyTrustTronSetting(normalizedAddress);
+    await syncLegacyTrustTronSetting(wallet.wallet_address);
   }
 
   await logAdminAudit({
@@ -985,7 +1137,8 @@ router.patch("/chain-pay/:chain/config", requireCapability("manage_wallets:write
     action: "ADMIN_CHAIN_PAY_RECIPIENT_UPDATE",
     metadata: {
       chain,
-      defaultRecipientAddress: normalizedAddress
+      defaultRecipientAddress: wallet.wallet_address,
+      adminWalletId: wallet.id
     }
   });
 
@@ -1004,8 +1157,12 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
   }
 
   const address = normalizeChainPayRecipient("tron", parsed.data.defaultRecipientAddress);
-  await upsertChainPayConfig("tron", address);
-  await syncLegacyTrustTronSetting(address);
+  const wallet = await upsertAdminWallet({
+    chain: "tron",
+    walletAddress: address,
+    setDefault: true
+  });
+  await syncLegacyTrustTronSetting(wallet.wallet_address);
 
   const readBack = await walletDb.query<{ updated_at: Date }>(
     `SELECT updated_at FROM trust_tron_settings WHERE id = 1 LIMIT 1`
@@ -1015,7 +1172,7 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
     actorUserId: req.user.sub,
     actorRole: req.user.role,
     action: "ADMIN_TRUST_TRON_PAY_RECIPIENT_UPDATE",
-    metadata: { defaultRecipientAddress: address }
+    metadata: { defaultRecipientAddress: wallet.wallet_address, adminWalletId: wallet.id }
   });
 
   res.status(StatusCodes.OK).json({
@@ -1032,33 +1189,56 @@ router.get("/trust-tron/wallets", requireCapability("manage_wallets:read"), asyn
 
   const limit = parsed.data.limit ?? 100;
   const search = parsed.data.search?.trim() ?? "";
+  const adminWalletIdRaw = typeof req.query.adminWalletId === "string" ? req.query.adminWalletId : "all";
+  const filterParams: unknown[] = [search, limit];
+  let adminWalletClause = "";
+  if (adminWalletIdRaw === "unassigned") {
+    adminWalletClause = "AND wu.approved_admin_wallet_id IS NULL";
+  } else if (adminWalletIdRaw !== "all") {
+    filterParams.push(adminWalletIdRaw);
+    adminWalletClause = "AND wu.approved_admin_wallet_id = $3::uuid";
+  }
 
   const walletsResult = await walletDb.query<{
     id: string;
     wallet_address: string;
     created_at: Date;
     verified_at: Date;
+    approved_admin_wallet_id: string | null;
+    approved_admin_wallet_address: string | null;
   }>(
     `
-      SELECT id, wallet_address, created_at, verified_at
-      FROM wallet_users
-      WHERE chain = 'tron'
+      SELECT
+        wu.id,
+        wu.wallet_address,
+        wu.created_at,
+        wu.verified_at,
+        wu.approved_admin_wallet_id,
+        aw.wallet_address AS approved_admin_wallet_address
+      FROM wallet_users wu
+      LEFT JOIN admin_wallets aw
+        ON aw.id = wu.approved_admin_wallet_id
+      WHERE wu.chain = 'tron'
         AND (
           $1::text = ''
-          OR wallet_address ILIKE '%' || $1 || '%'
+          OR wu.wallet_address ILIKE '%' || $1 || '%'
         )
-      ORDER BY created_at DESC
+        ${adminWalletClause}
+      ORDER BY wu.created_at DESC
       LIMIT $2
     `,
-    [search, limit]
+    filterParams
   );
 
   res.status(StatusCodes.OK).json({
+    adminWalletId: adminWalletIdRaw,
     entries: walletsResult.rows.map((row) => ({
       id: row.id,
       walletAddress: row.wallet_address,
       createdAt: row.created_at.toISOString(),
-      verifiedAt: row.verified_at.toISOString()
+      verifiedAt: row.verified_at.toISOString(),
+      approvedAdminWalletId: row.approved_admin_wallet_id,
+      approvedAdminWalletAddress: row.approved_admin_wallet_address
     }))
   });
 });

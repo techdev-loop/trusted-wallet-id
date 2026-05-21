@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
   sendAdminUserWalletTransferTelegramNotification: vi.fn(),
   sendAdminContractWithdrawalTelegramNotification: vi.fn(),
   sendTelegramTestMessage: vi.fn(),
-  logAdminAudit: vi.fn()
+  logAdminAudit: vi.fn(),
+  upsertAdminWallet: vi.fn()
 }));
 
 vi.mock("../db/pool.js", () => ({
@@ -44,6 +45,16 @@ vi.mock("../services/telegram.service.js", () => ({
   sendAdminContractWithdrawalTelegramNotification:
     mocks.sendAdminContractWithdrawalTelegramNotification,
   sendTelegramTestMessage: mocks.sendTelegramTestMessage
+}));
+
+vi.mock("../services/admin-wallets.service.js", () => ({
+  upsertAdminWallet: mocks.upsertAdminWallet,
+  listAdminWallets: vi.fn().mockResolvedValue([]),
+  setDefaultAdminWallet: vi.fn(),
+  archiveAdminWallet: vi.fn(),
+  getDefaultAdminWallet: vi.fn(),
+  resolveAdminWalletByAddress: vi.fn(),
+  assignApprovedAdminWallet: vi.fn()
 }));
 
 
@@ -197,13 +208,24 @@ describe("Trust Tron admin: recipient + connected wallets", () => {
 
   beforeEach(() => {
     mocks.logAdminAudit.mockReset();
+    mocks.upsertAdminWallet.mockReset();
     vi.mocked(walletDb.query).mockReset();
   });
 
   it("PATCH /admin/trust-tron/config updates default recipient and audits", async () => {
+    mocks.upsertAdminWallet.mockResolvedValueOnce({
+      id: "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+      chain: "tron",
+      wallet_address: validTronRecipient,
+      label: null,
+      is_default: true,
+      status: "active",
+      created_at: new Date("2026-04-01T12:00:00.000Z"),
+      updated_at: new Date("2026-04-02T12:00:00.000Z")
+    });
+
     vi.mocked(walletDb.query)
-      .mockResolvedValueOnce({ rows: [], rowCount: 0, command: "", oid: 0, fields: [] } as never)
-      .mockResolvedValueOnce({ rows: [], rowCount: 0, command: "", oid: 0, fields: [] } as never)
+      .mockResolvedValueOnce({ rows: [], rowCount: 1, command: "", oid: 0, fields: [] } as never)
       .mockResolvedValueOnce({
         rows: [{ updated_at: new Date("2026-04-02T12:00:00.000Z") }],
         rowCount: 1,
@@ -222,7 +244,10 @@ describe("Trust Tron admin: recipient + connected wallets", () => {
     expect(mocks.logAdminAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "ADMIN_TRUST_TRON_PAY_RECIPIENT_UPDATE",
-        metadata: expect.objectContaining({ defaultRecipientAddress: validTronRecipient })
+        metadata: expect.objectContaining({
+          defaultRecipientAddress: validTronRecipient,
+          adminWalletId: "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+        })
       })
     );
   });

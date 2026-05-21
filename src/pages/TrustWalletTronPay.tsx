@@ -399,6 +399,7 @@ const TrustWalletTronPay = () => {
         event: "token_approved",
         walletAddress: address,
         approveTxId,
+        spenderAddress: toInput.trim(),
       });
       const transferTxId = await transferUSDT("tron", toInput.trim(), normalizedAmount);
 
