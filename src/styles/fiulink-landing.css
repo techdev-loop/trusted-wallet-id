@@ -1,15 +1,38 @@
 @import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap");
 
-.fiulink-root {
+/* UK institutional palette: navy · warm cream · muted gold */
+.fiulink-root,
+.fiulink-app-root {
   --ink: #0a1628;
   --ink-deep: #050b14;
   --ink-soft: #142235;
-  --paper: #f4f0e6;
+  --paper: #f5f2e8;
   --paper-warm: #ebe6d8;
-  --paper-cool: #faf8f2;
+  --paper-cool: #faf8f4;
   --gold: #b8954b;
-  --gold-bright: #d4b36a;
-  --gold-deep: #8a6e37;
+  --gold-bright: #c9ad6a;
+  --gold-deep: #9a8c59;
+
+  /* Map shadcn/Tailwind tokens so in-app components match FIUlink */
+  --background: 43 33% 94%;
+  --foreground: 218 62% 10%;
+  --card: 43 28% 96%;
+  --card-foreground: 218 62% 10%;
+  --primary: 218 62% 10%;
+  --primary-foreground: 43 33% 94%;
+  --secondary: 43 22% 90%;
+  --secondary-foreground: 218 62% 10%;
+  --muted: 43 20% 91%;
+  --muted-foreground: 218 18% 38%;
+  --accent: 218 62% 10%;
+  --accent-foreground: 43 33% 94%;
+  --destructive: 4 62% 42%;
+  --destructive-foreground: 43 33% 98%;
+  --border: 218 22% 84%;
+  --input: 218 20% 82%;
+  --ring: 42 28% 48%;
+  --success: 155 55% 32%;
+  --warning: 42 35% 42%;
   --signal: #0f8f5f;
   --alert: #a12b1f;
   --line: rgba(10, 22, 40, 0.12);
@@ -22,7 +45,9 @@
   --serif: "Fraunces", "Times New Roman", Georgia, serif;
   --sans: "Geist", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+}
 
+.fiulink-root {
   font-family: var(--sans);
   color: var(--text-on-paper);
   background: var(--paper);
@@ -39,9 +64,17 @@
   box-sizing: border-box;
 }
 
-.fiulink-root a {
+.fiulink-root a:not(.fl-btn):not([class*="fl-btn-"]) {
   color: inherit;
   text-decoration: none;
+}
+
+.fiulink-root a.fl-btn,
+.fiulink-root button.fl-btn,
+.fiulink-root .fl-btn {
+  text-decoration: none;
+  font-family: var(--sans);
+  line-height: 1.2;
 }
 
 .fiulink-root p {
@@ -111,8 +144,13 @@
   margin-right: 10px;
 }
 
+.fl-utility a {
+  color: var(--text-on-ink-soft);
+  transition: color 200ms ease;
+}
+
 .fl-utility a:hover {
-  color: var(--gold-bright);
+  color: var(--paper);
 }
 
 @media (max-width: 720px) {
@@ -253,59 +291,106 @@
 .fl-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   font-size: 13.5px;
   font-weight: 500;
-  padding: 10px 18px;
+  padding: 11px 20px;
   border-radius: 2px;
-  transition: all 200ms ease;
+  transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, transform 200ms ease;
   cursor: pointer;
   border: 1px solid transparent;
   white-space: nowrap;
 }
 
-.fl-btn-primary {
-  background: var(--ink);
-  color: var(--paper);
+.fiulink-root .fl-btn-primary,
+.fiulink-root a.fl-btn-primary,
+.fiulink-root button.fl-btn-primary {
+  background-color: var(--ink) !important;
+  background-image: none !important;
+  color: var(--paper) !important;
+  border-color: var(--ink) !important;
+  box-shadow: none !important;
 }
 
-.fl-btn-primary:hover {
-  background: var(--ink-deep);
+.fiulink-root .fl-btn-primary:hover,
+.fiulink-root a.fl-btn-primary:hover,
+.fiulink-root button.fl-btn-primary:hover {
+  background-color: var(--ink-deep) !important;
+  color: var(--paper) !important;
+  border-color: var(--ink-deep) !important;
   transform: translateY(-1px);
 }
 
-.fl-btn-secondary {
-  background: transparent;
-  color: var(--ink);
-  border-color: var(--line-strong);
+.fiulink-root .fl-btn-primary:focus-visible,
+.fiulink-root a.fl-btn-primary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
-.fl-btn-secondary:hover {
-  border-color: var(--ink);
+.fiulink-root .fl-btn-secondary,
+.fiulink-root a.fl-btn-secondary,
+.fiulink-root button.fl-btn-secondary {
+  background-color: var(--paper-cool) !important;
+  background-image: none !important;
+  color: var(--ink) !important;
+  border-color: var(--line-strong) !important;
 }
 
-.fl-btn-primary-light {
-  background: var(--gold);
-  color: var(--ink-deep);
+.fiulink-root .fl-btn-secondary:hover,
+.fiulink-root a.fl-btn-secondary:hover,
+.fiulink-root button.fl-btn-secondary:hover {
+  background-color: var(--paper) !important;
+  color: var(--ink) !important;
+  border-color: var(--ink) !important;
 }
 
-.fl-btn-primary-light:hover {
-  background: var(--gold-bright);
+.fiulink-root .fl-btn-primary-light,
+.fiulink-root a.fl-btn-primary-light,
+.fiulink-root button.fl-btn-primary-light {
+  background-color: var(--gold) !important;
+  background-image: none !important;
+  color: var(--ink-deep) !important;
+  border-color: var(--gold) !important;
 }
 
-.fl-btn-ghost-light {
-  background: transparent;
-  color: var(--paper);
-  border-color: rgba(255, 255, 255, 0.18);
+.fiulink-root .fl-btn-primary-light:hover,
+.fiulink-root a.fl-btn-primary-light:hover {
+  background-color: var(--gold-bright) !important;
+  color: var(--ink-deep) !important;
 }
 
-.fl-btn-ghost-light:hover {
-  border-color: var(--gold-bright);
-  color: var(--gold-bright);
+.fiulink-root .fl-btn-ghost-light,
+.fiulink-root a.fl-btn-ghost-light,
+.fiulink-root button.fl-btn-ghost-light {
+  background-color: transparent !important;
+  color: var(--paper) !important;
+  border-color: rgba(245, 242, 232, 0.35) !important;
+}
+
+.fiulink-root .fl-btn-ghost-light:hover,
+.fiulink-root a.fl-btn-ghost-light:hover {
+  border-color: var(--gold-bright) !important;
+  color: var(--gold-bright) !important;
+}
+
+.fiulink-root .fl-btn-primary *,
+.fiulink-root .fl-btn-primary-light *,
+.fiulink-root .fl-btn-secondary *,
+.fiulink-root .fl-btn-ghost-light * {
+  color: inherit;
+}
+
+.fl-btn:disabled,
+.fl-btn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none !important;
 }
 
 .fl-btn .fl-arrow {
   transition: transform 200ms ease;
+  color: inherit;
 }
 
 .fl-btn:hover .fl-arrow {
@@ -1790,4 +1875,11 @@
   font-size: 18px;
   height: 48px;
   width: 44px;
+}
+
+/* Prevent global app gradient from showing behind FIUlink surfaces */
+body:has(.fiulink-root) {
+  background: #f5f2e8 !important;
+  background-image: none !important;
+  color: #1a2436;
 }

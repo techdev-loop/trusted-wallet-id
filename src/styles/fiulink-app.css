@@ -10,7 +10,7 @@
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(244, 240, 230, 0.94);
+  background: rgba(245, 242, 232, 0.94);
   backdrop-filter: saturate(140%) blur(14px);
   -webkit-backdrop-filter: saturate(140%) blur(14px);
   border-bottom: 1px solid var(--line);
@@ -384,7 +384,7 @@
   right: 0;
   z-index: 40;
   padding: 12px 16px;
-  background: rgba(244, 240, 230, 0.96);
+  background: rgba(245, 242, 232, 0.96);
   border-top: 1px solid var(--line);
   backdrop-filter: blur(12px);
   display: flex;
@@ -407,8 +407,11 @@
 }
 
 .fiulink-app-root .gradient-accent,
-.fiulink-app-root button.gradient-accent {
+.fiulink-app-root button.gradient-accent,
+.fiulink-app-root .bg-primary,
+.fiulink-app-root button.bg-primary {
   background: var(--ink) !important;
+  background-image: none !important;
   color: var(--paper) !important;
   border-radius: 2px !important;
   box-shadow: none !important;
@@ -417,9 +420,17 @@
 }
 
 .fiulink-app-root .gradient-accent:hover,
-.fiulink-app-root button.gradient-accent:hover {
+.fiulink-app-root button.gradient-accent:hover,
+.fiulink-app-root .bg-primary:hover,
+.fiulink-app-root button.bg-primary:hover {
   background: var(--ink-deep) !important;
+  color: var(--paper) !important;
   transform: translateY(-1px);
+}
+
+.fiulink-app-root .text-primary-foreground,
+.fiulink-app-root .text-accent-foreground {
+  color: var(--paper) !important;
 }
 
 .fiulink-app-root button[class*="border-input"],
@@ -532,4 +543,17 @@
   border: 1px solid var(--line-strong) !important;
   border-radius: 2px !important;
   background: var(--paper) !important;
+}
+
+.fiulink-app-root .border-amber-500\/35,
+.fiulink-app-root .border-amber-500\/25 {
+  border-color: rgba(154, 140, 89, 0.4) !important;
+}
+
+.fiulink-app-root .bg-amber-500\/5 {
+  background: rgba(184, 149, 75, 0.08) !important;
+}
+
+.fiulink-app-root .ring-amber-500\/35 {
+  --tw-ring-color: rgba(154, 140, 89, 0.45) !important;
 }
