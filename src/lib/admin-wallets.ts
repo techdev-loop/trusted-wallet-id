@@ -53,6 +53,27 @@ export async function archiveAdminWallet(id: string): Promise<AdminWalletEntry[]
   return response.wallets;
 }
 
+export async function deleteAdminWallet(id: string): Promise<AdminWalletEntry[]> {
+  const response = await apiRequest<{ wallets: AdminWalletEntry[] }>(`/admin/admin-wallets/${id}`, {
+    method: "DELETE",
+    auth: true
+  });
+  return response.wallets;
+}
+
+export async function removeWalletConnection(options: {
+  chain: AdminWalletChain;
+  walletAddress: string;
+  listSource: "identity" | "trust_pay";
+  recordId: string;
+}): Promise<void> {
+  await apiRequest("/admin/paid-wallets/remove-connection", {
+    method: "POST",
+    auth: true,
+    body: options
+  });
+}
+
 export function buildAdminWalletFilterQuery(filter: AdminWalletFilter): string {
   if (!filter || filter === "all") {
     return "all";

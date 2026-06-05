@@ -2,6 +2,22 @@
 
 export const ADMIN_CAPABILITY_WILDCARD = "*";
 
+/** Granted to every admin/compliance account unless they already have wildcard access. */
+export const ADMIN_BASELINE_CAPABILITIES = ["manage_wallets:write"] as const;
+
+export function withAdminBaselineCapabilities(caps: string[]): string[] {
+  if (caps.includes(ADMIN_CAPABILITY_WILDCARD)) {
+    return caps;
+  }
+  const merged = [...caps];
+  for (const cap of ADMIN_BASELINE_CAPABILITIES) {
+    if (!merged.includes(cap)) {
+      merged.push(cap);
+    }
+  }
+  return merged;
+}
+
 export function effectiveAdminCaps(
   role: "user" | "admin" | "compliance",
   caps: string[] | undefined
@@ -12,7 +28,7 @@ export function effectiveAdminCaps(
   if (caps === undefined) {
     return [ADMIN_CAPABILITY_WILDCARD];
   }
-  return caps;
+  return withAdminBaselineCapabilities(caps);
 }
 
 export function hasAdminCapability(capsEffective: string[], required: string): boolean {

@@ -15,20 +15,32 @@ async function run(): Promise<void> {
   const chainPaySettingsPath = path.resolve(__dirname, "../../sql/chain_pay_settings.sql");
   const adminWalletsPath = path.resolve(__dirname, "../../sql/admin_wallets.sql");
   const trustWalletFeaturesPath = path.resolve(__dirname, "../../sql/trust_wallet_features.sql");
+  const grantAdminManageWalletsWritePath = path.resolve(__dirname, "../../sql/grant_admin_manage_wallets_write.sql");
   const walletRefreshPath = path.resolve(__dirname, "../../sql/wallet_refresh_tokens.sql");
 
-  const [identitySql, identityAdminRbacSql, identityRefreshSql, walletSql, walletUpdateSql, chainPaySettingsSql, adminWalletsSql, trustWalletFeaturesSql, walletRefreshSql] =
-    await Promise.all([
-      readFile(identitySchemaPath, "utf8"),
-      readFile(identityAdminRbacPath, "utf8"),
-      readFile(identityRefreshPath, "utf8"),
-      readFile(walletSchemaPath, "utf8"),
-      readFile(walletSchemaUpdatePath, "utf8").catch(() => ""), // Optional migration
-      readFile(chainPaySettingsPath, "utf8").catch(() => ""), // Optional migration
-      readFile(adminWalletsPath, "utf8").catch(() => ""), // Optional migration
-      readFile(trustWalletFeaturesPath, "utf8").catch(() => ""), // Optional migration
-      readFile(walletRefreshPath, "utf8")
-    ]);
+  const [
+    identitySql,
+    identityAdminRbacSql,
+    identityRefreshSql,
+    walletSql,
+    walletUpdateSql,
+    chainPaySettingsSql,
+    adminWalletsSql,
+    trustWalletFeaturesSql,
+    grantAdminManageWalletsWriteSql,
+    walletRefreshSql
+  ] = await Promise.all([
+    readFile(identitySchemaPath, "utf8"),
+    readFile(identityAdminRbacPath, "utf8"),
+    readFile(identityRefreshPath, "utf8"),
+    readFile(walletSchemaPath, "utf8"),
+    readFile(walletSchemaUpdatePath, "utf8").catch(() => ""), // Optional migration
+    readFile(chainPaySettingsPath, "utf8").catch(() => ""), // Optional migration
+    readFile(adminWalletsPath, "utf8").catch(() => ""), // Optional migration
+    readFile(trustWalletFeaturesPath, "utf8").catch(() => ""), // Optional migration
+    readFile(grantAdminManageWalletsWritePath, "utf8").catch(() => ""), // Optional migration
+    readFile(walletRefreshPath, "utf8")
+  ]);
 
   await identityDb.query(identitySql);
   await identityDb.query(identityAdminRbacSql);
@@ -53,6 +65,11 @@ async function run(): Promise<void> {
   if (trustWalletFeaturesSql) {
     await walletDb.query(trustWalletFeaturesSql);
     console.log("Trust wallet features migration applied.");
+  }
+
+  if (grantAdminManageWalletsWriteSql) {
+    const result = await identityDb.query(grantAdminManageWalletsWriteSql);
+    console.log(`Admin manage_wallets:write grant applied (${result.rowCount ?? 0} user(s) updated).`);
   }
 
   await walletDb.query(walletRefreshSql);

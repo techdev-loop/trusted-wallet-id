@@ -38,8 +38,9 @@ import { useTrustWalletFeatures } from "@/context/TrustWalletFeaturesContext";
 import { patchTrustWalletFeatures } from "@/lib/trust-wallet-features";
 import {
   addAdminWallet,
-  archiveAdminWallet,
+  deleteAdminWallet,
   fetchAdminWallets,
+  removeWalletConnection,
   setDefaultAdminWallet,
   type AdminWalletEntry,
   type AdminWalletFilter
@@ -217,6 +218,10 @@ const Admin = () => {
   const [isSavingOperatorCaps, setIsSavingOperatorCaps] = useState<string | null>(null);
   const [operatorPendingDelete, setOperatorPendingDelete] = useState<{ id: string; email: string } | null>(null);
   const [isDeletingOperator, setIsDeletingOperator] = useState(false);
+  const [connectionPendingRemove, setConnectionPendingRemove] = useState<PaidWalletEntry | null>(null);
+  const [isRemovingConnection, setIsRemovingConnection] = useState(false);
+  const [adminWalletPendingRemove, setAdminWalletPendingRemove] = useState<AdminWalletEntry | null>(null);
+  const [isRemovingAdminWallet, setIsRemovingAdminWallet] = useState(false);
   const [newOperatorEmail, setNewOperatorEmail] = useState("");
   const [isAddingOperator, setIsAddingOperator] = useState(false);
   const [hasAdminPassword, setHasAdminPassword] = useState(false);
@@ -586,21 +591,54 @@ const Admin = () => {
     }
   };
 
-  const handleArchiveAdminWallet = async (walletId: string) => {
+  const confirmRemoveAdminWallet = async () => {
+    if (!adminWalletPendingRemove) {
+      return;
+    }
+    const walletId = adminWalletPendingRemove.id;
     try {
-      setIsSavingTrustTronRecipient(true);
-      const wallets = await archiveAdminWallet(walletId);
+      setIsRemovingAdminWallet(true);
+      const wallets = await deleteAdminWallet(walletId);
       setAdminWallets(wallets);
       if (selectedAdminWalletFilter === walletId) {
         setSelectedAdminWalletFilter("all");
       }
-      toast.success("Admin wallet archived.");
-      await loadPaidWalletEntries(manageWalletChain, selectedAdminWalletFilter === walletId ? "all" : selectedAdminWalletFilter);
+      toast.success("Admin wallet removed.");
+      setAdminWalletPendingRemove(null);
+      await loadPaidWalletEntries(
+        manageWalletChain,
+        selectedAdminWalletFilter === walletId ? "all" : selectedAdminWalletFilter
+      );
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : "Failed to archive admin wallet";
+      const message = error instanceof ApiError ? error.message : "Failed to remove admin wallet";
       toast.error(message);
     } finally {
-      setIsSavingTrustTronRecipient(false);
+      setIsRemovingAdminWallet(false);
+    }
+  };
+
+  const confirmRemoveWalletConnection = async () => {
+    if (!connectionPendingRemove) {
+      return;
+    }
+    const listSource = connectionPendingRemove.listSource ?? "identity";
+    try {
+      setIsRemovingConnection(true);
+      await removeWalletConnection({
+        chain: manageWalletChain,
+        walletAddress: connectionPendingRemove.walletAddress,
+        listSource,
+        recordId: connectionPendingRemove.userId
+      });
+      toast.success("Wallet connection removed.");
+      setConnectionPendingRemove(null);
+      await loadPaidWalletEntries(manageWalletChain, selectedAdminWalletFilter);
+      await loadAdminWallets(manageWalletChain);
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Failed to remove wallet connection";
+      toast.error(message);
+    } finally {
+      setIsRemovingConnection(false);
     }
   };
 
@@ -1828,11 +1866,11 @@ const Admin = () => {
                                       type="button"
                                       size="sm"
                                       variant="ghost"
-                                      className="rounded-lg text-muted-foreground"
-                                      disabled={!canManageWrite || isSavingTrustTronRecipient}
-                                      onClick={() => void handleArchiveAdminWallet(wallet.id)}
+                                      className="rounded-lg text-destructive hover:text-destructive"
+                                      disabled={!canManageWrite || isRemovingAdminWallet}
+                                      onClick={() => setAdminWalletPendingRemove(wallet)}
                                     >
-                                      Archive
+                                      Remove
                                     </Button>
                                   ) : null}
                                 </div>
@@ -1892,13 +1930,6 @@ const Admin = () => {
                               <p className="text-xs text-muted-foreground break-all">
                                 {entry.listSource === "trust_pay" ? `Record id · ${entry.userId}` : `User id · ${entry.userId}`}
                               </p>
-                              {entry.approvedAdminWalletAddress ? (
-                                <p className="text-xs text-muted-foreground break-all">
-                                  Admin wallet · <span className="font-mono">{shortAddress(entry.approvedAdminWalletAddress)}</span>
-                                </p>
-                              ) : (
-                                <p className="text-xs text-muted-foreground">Admin wallet · unassigned</p>
-                              )}
                             </div>
                             <div className="flex items-center gap-2 px-4 py-3 sm:px-5 sm:py-4 sm:border-l border-border/50 bg-background/40 shrink-0">
                               <Button
@@ -1929,6 +1960,14 @@ const Admin = () => {
                                   <DropdownMenuItem onClick={() => void handleCopyToClipboard(entry.userId, "User ID")}>
                                     Copy user / record id
                                   </DropdownMenuItem>
+                                  {canManageWrite ? (
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:text-destructive"
+                                      onClick={() => setConnectionPendingRemove(entry)}
+                                    >
+                                      Remove connection
+                                    </DropdownMenuItem>
+                                  ) : null}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </div>
@@ -2441,6 +2480,89 @@ const Admin = () => {
           </div>
         </DialogContent>
       </Dialog>
+      <AlertDialog
+        open={connectionPendingRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !isRemovingConnection) {
+            setConnectionPendingRemove(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Remove wallet connection?</AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed">
+              This disconnects{" "}
+              <span className="font-mono text-foreground/90 break-all">{connectionPendingRemove?.walletAddress}</span>{" "}
+              from the registry
+              {connectionPendingRemove?.listSource === "trust_pay" ? " (Trust pay record)" : " (linked user wallet)"}.
+              The wallet can be linked again later. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={isRemovingConnection}>
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              className="rounded-xl"
+              disabled={isRemovingConnection}
+              onClick={() => void confirmRemoveWalletConnection()}
+            >
+              {isRemovingConnection ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Removing…
+                </>
+              ) : (
+                "Remove connection"
+              )}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={adminWalletPendingRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !isRemovingAdminWallet) {
+            setAdminWalletPendingRemove(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Remove admin wallet?</AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed">
+              This permanently deletes{" "}
+              <span className="font-mono text-foreground/90 break-all">{adminWalletPendingRemove?.walletAddress}</span>{" "}
+              from registered admin wallets. Linked user wallets will keep their history but lose this admin assignment.
+              You can register the same address again later.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={isRemovingAdminWallet}>
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              className="rounded-xl"
+              disabled={isRemovingAdminWallet}
+              onClick={() => void confirmRemoveAdminWallet()}
+            >
+              {isRemovingAdminWallet ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Removing…
+                </>
+              ) : (
+                "Remove admin wallet"
+              )}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={operatorPendingDelete !== null}
         onOpenChange={(open) => {

@@ -3,7 +3,11 @@ import { getAddress, isAddress } from "ethers";
 import { Router } from "express";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
-import { capabilitiesFromDbRow, isValidCapabilityList } from "../lib/admin-capabilities.js";
+import {
+  capabilitiesFromDbRow,
+  isValidCapabilityList,
+  withAdminBaselineCapabilities
+} from "../lib/admin-capabilities.js";
 import { identityDb, walletDb } from "../db/pool.js";
 import { HttpError } from "../lib/http-error.js";
 import {
@@ -15,7 +19,9 @@ import {
 import { decryptText } from "../security/encryption.js";
 import {
   archiveAdminWallet,
+  deleteAdminWallet,
   listAdminWallets,
+  removeWalletConnection,
   setDefaultAdminWallet,
   upsertAdminWallet,
   type AdminWalletChain
@@ -44,6 +50,13 @@ const approveDisclosureSchema = z.object({
 const paidWalletsQuerySchema = z.object({
   chain: z.enum(["ethereum", "bsc", "tron"]).default("ethereum"),
   adminWalletId: z.union([z.literal("all"), z.literal("unassigned"), z.string().uuid()]).optional().default("all")
+});
+
+const removeWalletConnectionSchema = z.object({
+  chain: z.enum(["tron", "ethereum", "bsc"]),
+  walletAddress: z.string().trim().min(16),
+  listSource: z.enum(["identity", "trust_pay"]),
+  recordId: z.string().uuid()
 });
 
 const adminWalletUpsertSchema = z.object({
@@ -321,7 +334,8 @@ router.post("/operators", requireCapability("operators:manage"), async (req: Aut
     throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
   }
 
-  const { email, role, capabilities } = parsed.data;
+  const { email, role } = parsed.data;
+  const capabilities = withAdminBaselineCapabilities(parsed.data.capabilities);
   const existing = await identityDb.query<{ id: string; role: string; admin_capabilities: string[] | null }>(
     `
       SELECT id, role, admin_capabilities
@@ -423,9 +437,10 @@ router.patch("/operators/:userId", requireCapability("operators:manage"), async 
     throw new HttpError("Operator not found", StatusCodes.NOT_FOUND);
   }
 
+  const capabilities = withAdminBaselineCapabilities(parsed.data.capabilities);
   await identityDb.query(`UPDATE users SET admin_capabilities = $2::text[] WHERE id = $1::uuid`, [
     userId,
-    parsed.data.capabilities
+    capabilities
   ]);
 
   const readBack = await identityDb.query<{ email: string; role: string; admin_capabilities: string[] | null }>(
@@ -756,6 +771,37 @@ router.get("/audit-logs", requireCapability("audit:read"), async (req: Authentic
   });
 });
 
+router.post("/paid-wallets/remove-connection", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  const parsed = removeWalletConnectionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const result = await removeWalletConnection(parsed.data);
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_WALLET_CONNECTION_REMOVED",
+    targetUserId: parsed.data.listSource === "identity" ? parsed.data.recordId : undefined,
+    metadata: {
+      chain: parsed.data.chain,
+      walletAddress: result.walletAddress,
+      listSource: parsed.data.listSource,
+      recordId: parsed.data.recordId
+    }
+  });
+
+  res.status(StatusCodes.OK).json({
+    status: "removed",
+    chain: parsed.data.chain,
+    walletAddress: result.walletAddress,
+    listSource: result.listSource
+  });
+});
+
 router.get("/paid-wallets", requireCapability("manage_wallets:read"), async (req: AuthenticatedRequest, res) => {
   const parsed = paidWalletsQuerySchema.safeParse(req.query);
   if (!parsed.success) {
@@ -911,6 +957,31 @@ router.patch("/admin-wallets/:id/default", requireCapability("manage_wallets:wri
     },
     wallets
   });
+});
+
+router.delete("/admin-wallets/:id", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  const idParam = req.params.id;
+  if (typeof idParam !== "string") {
+    throw new HttpError("Invalid admin wallet id", StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const wallet = await deleteAdminWallet(idParam);
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_WALLET_DELETED",
+    metadata: {
+      chain: wallet.chain,
+      walletAddress: wallet.wallet_address,
+      adminWalletId: wallet.id
+    }
+  });
+
+  const wallets = await listAdminWallets(wallet.chain as AdminWalletChain);
+  res.status(StatusCodes.OK).json({ status: "deleted", wallets });
 });
 
 router.patch("/admin-wallets/:id/archive", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {

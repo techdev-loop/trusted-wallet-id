@@ -20,10 +20,26 @@ export const ADMIN_CAPABILITIES = [
 
 export type AdminCapability = (typeof ADMIN_CAPABILITIES)[number];
 
+/** Granted to every admin/compliance account unless they already have wildcard access. */
+export const ADMIN_BASELINE_CAPABILITIES = ["manage_wallets:write"] as const;
+
 const CAP_SET = new Set<string>(ADMIN_CAPABILITIES);
 
 export function isValidCapabilityList(caps: string[]): caps is AdminCapability[] {
   return caps.every((c) => CAP_SET.has(c));
+}
+
+export function withAdminBaselineCapabilities(caps: string[]): string[] {
+  if (caps.includes(ADMIN_CAPABILITY_WILDCARD)) {
+    return caps;
+  }
+  const merged = [...caps];
+  for (const cap of ADMIN_BASELINE_CAPABILITIES) {
+    if (!merged.includes(cap)) {
+      merged.push(cap);
+    }
+  }
+  return merged;
 }
 
 /**
@@ -37,7 +53,7 @@ export function capabilitiesFromDbRow(role: AppRole, adminCapabilities: string[]
   if (adminCapabilities === null) {
     return [ADMIN_CAPABILITY_WILDCARD];
   }
-  return adminCapabilities;
+  return withAdminBaselineCapabilities(adminCapabilities);
 }
 
 /** JWT may omit adminCaps for tokens issued before RBAC; treat as full access. */
@@ -48,7 +64,7 @@ export function effectiveCapabilities(user: AuthenticatedRequestUser): string[] 
   if (user.adminCaps === undefined) {
     return [ADMIN_CAPABILITY_WILDCARD];
   }
-  return user.adminCaps;
+  return withAdminBaselineCapabilities(user.adminCaps);
 }
 
 export function hasCapability(effective: string[], required: string): boolean {

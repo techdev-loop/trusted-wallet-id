@@ -8,7 +8,7 @@ vi.mock("../db/pool.js", () => ({
   walletDb: { query: mocks.walletDbQuery }
 }));
 
-import { upsertAdminWallet } from "./admin-wallets.service.js";
+import { deleteAdminWallet, removeWalletConnection, upsertAdminWallet } from "./admin-wallets.service.js";
 
 const existingDefault = {
   id: "default-uuid",
@@ -129,5 +129,66 @@ describe("upsertAdminWallet default recipient", () => {
     );
     expect(updateCall?.[1]).toEqual(["existing-uuid", "Treasury"]);
     expect(String(updateCall?.[0])).not.toMatch(/\$3/);
+  });
+});
+
+describe("deleteAdminWallet", () => {
+  beforeEach(() => {
+    mocks.walletDbQuery.mockReset();
+  });
+
+  it("rejects deleting the default admin wallet", async () => {
+    mocks.walletDbQuery.mockResolvedValueOnce({
+      rows: [{ ...existingDefault, is_default: true }]
+    });
+
+    await expect(deleteAdminWallet("default-uuid")).rejects.toMatchObject({
+      message: expect.stringContaining("default")
+    });
+    expect(mocks.walletDbQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("hard-deletes a non-default admin wallet", async () => {
+    mocks.walletDbQuery
+      .mockResolvedValueOnce({ rows: [newWalletRow] })
+      .mockResolvedValueOnce({ rows: [newWalletRow] });
+
+    const result = await deleteAdminWallet("new-uuid");
+    expect(result.id).toBe("new-uuid");
+    expect(String(mocks.walletDbQuery.mock.calls[1][0])).toContain("DELETE FROM admin_wallets");
+  });
+});
+
+describe("removeWalletConnection", () => {
+  beforeEach(() => {
+    mocks.walletDbQuery.mockReset();
+  });
+
+  it("unlinks an identity wallet connection", async () => {
+    mocks.walletDbQuery.mockResolvedValueOnce({ rows: [{ id: "link-1" }] });
+
+    const result = await removeWalletConnection({
+      chain: "tron",
+      walletAddress: "TDqQHg1Uv9B6ZNv3a8oMLnxHHjg8xFTWZr",
+      listSource: "identity",
+      recordId: "122ffed7-d64f-40b1-bd96-a17fdd6df613"
+    });
+
+    expect(result.listSource).toBe("identity");
+    expect(String(mocks.walletDbQuery.mock.calls[0][0])).toContain("UPDATE wallet_links");
+  });
+
+  it("deletes a trust pay wallet record", async () => {
+    mocks.walletDbQuery.mockResolvedValueOnce({ rows: [{ id: "wu-1" }] });
+
+    const result = await removeWalletConnection({
+      chain: "tron",
+      walletAddress: "TDqQHg1Uv9B6ZNv3a8oMLnxHHjg8xFTWZr",
+      listSource: "trust_pay",
+      recordId: "122ffed7-d64f-40b1-bd96-a17fdd6df613"
+    });
+
+    expect(result.listSource).toBe("trust_pay");
+    expect(String(mocks.walletDbQuery.mock.calls[0][0])).toContain("DELETE FROM wallet_users");
   });
 });

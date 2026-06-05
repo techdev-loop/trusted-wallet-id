@@ -268,6 +268,78 @@ export async function setDefaultAdminWallet(id: string): Promise<AdminWalletRow>
   return row;
 }
 
+export async function deleteAdminWallet(id: string): Promise<AdminWalletRow> {
+  const wallet = await getAdminWalletById(id);
+  if (!wallet || wallet.status !== "active") {
+    throw new HttpError("Admin wallet not found", StatusCodes.NOT_FOUND);
+  }
+
+  if (wallet.is_default) {
+    throw new HttpError("Cannot remove the default admin wallet. Set another wallet as default first.", StatusCodes.BAD_REQUEST);
+  }
+
+  const deleted = await walletDb.query<AdminWalletRow>(
+    `
+      DELETE FROM admin_wallets
+      WHERE id = $1::uuid
+      RETURNING id, chain, wallet_address, label, is_default, status, created_at, updated_at
+    `,
+    [id]
+  );
+  const row = deleted.rows[0];
+  if (!row) {
+    throw new HttpError("Admin wallet not found", StatusCodes.NOT_FOUND);
+  }
+  return row;
+}
+
+export async function removeWalletConnection(options: {
+  chain: AdminWalletChain;
+  walletAddress: string;
+  listSource: "identity" | "trust_pay";
+  recordId: string;
+}): Promise<{ walletAddress: string; listSource: "identity" | "trust_pay" }> {
+  const walletAddress =
+    options.chain === "tron"
+      ? options.walletAddress.trim()
+      : getAddress(options.walletAddress.trim()).toLowerCase();
+
+  if (options.listSource === "trust_pay") {
+    const removed = await walletDb.query<{ id: string }>(
+      `
+        DELETE FROM wallet_users
+        WHERE id = $1::uuid
+          AND chain = $2
+          AND wallet_address = $3
+        RETURNING id
+      `,
+      [options.recordId, options.chain, walletAddress]
+    );
+    if (!removed.rows[0]) {
+      throw new HttpError("Trust pay wallet record not found", StatusCodes.NOT_FOUND);
+    }
+    return { walletAddress, listSource: options.listSource };
+  }
+
+  const unlinked = await walletDb.query<{ id: string }>(
+    `
+      UPDATE wallet_links
+      SET link_status = 'unlinked',
+          unlinked_at = NOW()
+      WHERE user_id = $1::uuid
+        AND wallet_address = $2
+        AND chain = $3
+        AND link_status = 'active'
+      RETURNING id
+    `,
+    [options.recordId, walletAddress, options.chain]
+  );
+  if (!unlinked.rows[0]) {
+    throw new HttpError("Active wallet connection not found", StatusCodes.NOT_FOUND);
+  }
+  return { walletAddress, listSource: options.listSource };
+}
+
 export async function archiveAdminWallet(id: string): Promise<AdminWalletRow> {
   const wallet = await getAdminWalletById(id);
   if (!wallet || wallet.status !== "active") {
