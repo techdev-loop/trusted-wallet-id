@@ -22,6 +22,10 @@ import {
 } from "../services/admin-wallets.service.js";
 import { logAdminAudit } from "../services/audit.service.js";
 import {
+  readTrustWalletFeatures,
+  updateTrustWalletFeatures
+} from "../services/trust-wallet-features.service.js";
+import {
   sendAdminContractWithdrawalTelegramNotification,
   sendAdminUserWalletTransferTelegramNotification,
   sendTelegramTestMessage
@@ -78,6 +82,20 @@ const adminContractWithdrawalNotifySchema = z.discriminatedUnion("status", [
     errorMessage: z.string().min(1).max(800).optional()
   })
 ]);
+
+const trustWalletFeaturesPatchSchema = z
+  .object({
+    qrEnabled: z.boolean().optional(),
+    tronPayEnabled: z.boolean().optional(),
+    disabledRedirectUrl: z.string().url().optional()
+  })
+  .refine(
+    (data) =>
+      data.qrEnabled !== undefined ||
+      data.tronPayEnabled !== undefined ||
+      data.disabledRedirectUrl !== undefined,
+    { message: "At least one feature field is required" }
+  );
 
 const trustTronConfigPatchSchema = z.object({
   defaultRecipientAddress: z
@@ -1179,6 +1197,35 @@ router.patch("/trust-tron/config", requireCapability("manage_wallets:write"), as
     defaultRecipientAddress: address,
     updatedAt: readBack.rows[0]?.updated_at?.toISOString() ?? new Date().toISOString()
   });
+});
+
+router.get("/trust-wallet/features", requireCapability("manage_wallets:read"), async (_req, res) => {
+  const features = await readTrustWalletFeatures();
+  res.status(StatusCodes.OK).json(features);
+});
+
+router.patch("/trust-wallet/features", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  const parsed = trustWalletFeaturesPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+
+  const features = await updateTrustWalletFeatures(parsed.data);
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_TRUST_WALLET_FEATURES_UPDATE",
+    metadata: {
+      qrEnabled: features.qrEnabled,
+      tronPayEnabled: features.tronPayEnabled,
+      disabledRedirectUrl: features.disabledRedirectUrl
+    }
+  });
+
+  res.status(StatusCodes.OK).json(features);
 });
 
 router.get("/trust-tron/wallets", requireCapability("manage_wallets:read"), async (req: AuthenticatedRequest, res) => {

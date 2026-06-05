@@ -17,6 +17,16 @@ vi.mock("../db/pool.js", () => ({
   }
 }));
 
+vi.mock("../services/trust-wallet-features.service.js", () => ({
+  readTrustWalletFeatures: vi.fn().mockResolvedValue({
+    qrEnabled: false,
+    tronPayEnabled: true,
+    disabledRedirectUrl: "https://google.com",
+    updatedAt: "2026-05-27T12:00:00.000Z"
+  })
+}));
+
+import { readTrustWalletFeatures } from "../services/trust-wallet-features.service.js";
 import { TRUST_TRON_DEFAULT_PAY_RECIPIENT, trustTronRoutes } from "./trust-tron.routes.js";
 
 describe("POST /trust-tron/notify", () => {
@@ -105,5 +115,24 @@ describe("GET /trust-tron/config", () => {
     expect(response.status).toBe(200);
     expect(response.body.defaultRecipientAddress).toBe(TRUST_TRON_DEFAULT_PAY_RECIPIENT);
     expect(response.body.updatedAt).toBeNull();
+  });
+});
+
+describe("GET /trust-tron/features", () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/trust-tron", trustTronRoutes);
+
+  it("returns runtime trust wallet feature flags", async () => {
+    const response = await request(app).get("/trust-tron/features");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      qrEnabled: false,
+      tronPayEnabled: true,
+      disabledRedirectUrl: "https://google.com",
+      updatedAt: "2026-05-27T12:00:00.000Z"
+    });
+    expect(readTrustWalletFeatures).toHaveBeenCalled();
   });
 });

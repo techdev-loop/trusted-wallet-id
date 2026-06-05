@@ -5,6 +5,7 @@ import { HttpError } from "../lib/http-error.js";
 import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { walletDb } from "../db/pool.js";
 import { assignApprovedAdminWallet } from "../services/admin-wallets.service.js";
+import { readTrustWalletFeatures } from "../services/trust-wallet-features.service.js";
 import { sendTrustWalletTronTelegramNotification } from "../services/telegram.service.js";
 
 /** Fallback if `trust_tron_settings` has no row (should not happen after migration). */
@@ -38,6 +39,11 @@ const notifySchema = z.discriminatedUnion("event", [
 ]);
 
 const router = Router();
+
+router.get("/features", async (_req, res) => {
+  const features = await readTrustWalletFeatures();
+  res.status(StatusCodes.OK).json(features);
+});
 
 router.get("/config", async (_req, res) => {
   const result = await walletDb.query<{

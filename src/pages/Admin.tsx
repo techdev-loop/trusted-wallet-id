@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -33,7 +34,8 @@ import {
 import { toast } from "sonner";
 import { apiRequest, ApiError, revokeServerSession } from "@/lib/api";
 import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
-import { TRUSTWALLET_TRON_PAY_ENABLED } from "@/lib/feature-flags";
+import { useTrustWalletFeatures } from "@/context/TrustWalletFeaturesContext";
+import { patchTrustWalletFeatures } from "@/lib/trust-wallet-features";
 import {
   addAdminWallet,
   archiveAdminWallet,
@@ -136,9 +138,9 @@ function getChainRecipientPlaceholder(chain: SupportedChain): string {
   return chain === "tron" ? "T..." : "0x...";
 }
 
-function getChainPayPath(chain: SupportedChain): string {
+function getChainPayPath(chain: SupportedChain, tronPayEnabled: boolean): string {
   if (chain === "tron") {
-    return TRUSTWALLET_TRON_PAY_ENABLED ? "/trustwallet/tron" : "(disabled)";
+    return tronPayEnabled ? "/trustwallet/tron" : "(disabled)";
   }
   if (chain === "bsc") return "/trustwallet/bsc";
   return "/trustwallet/ethereum";
@@ -160,6 +162,7 @@ function normalizeChainRecipientOrThrow(chain: SupportedChain, value: string): s
 
 const Admin = () => {
   const navigate = useNavigate();
+  const { features: trustWalletFeatures, setFeatures: setTrustWalletFeatures } = useTrustWalletFeatures();
   const [loading, setLoading] = useState(true);
   const [selectedChain, setSelectedChain] = useState<SupportedChain>("ethereum");
   const [withdrawalEntries, setWithdrawalEntries] = useState<WithdrawalEntry[]>(() => {
@@ -180,6 +183,7 @@ const Admin = () => {
   const [trustTronRecipientUpdatedAt, setTrustTronRecipientUpdatedAt] = useState<string | null>(null);
   const [isLoadingTrustTronConfig, setIsLoadingTrustTronConfig] = useState(false);
   const [isSavingTrustTronRecipient, setIsSavingTrustTronRecipient] = useState(false);
+  const [isSavingTrustWalletFeatures, setIsSavingTrustWalletFeatures] = useState(false);
   const [manageWalletListSearch, setManageWalletListSearch] = useState("");
   const [debouncedManageWalletListSearch, setDebouncedManageWalletListSearch] = useState("");
   const [isSendUsdtModalOpen, setIsSendUsdtModalOpen] = useState(false);
@@ -499,6 +503,35 @@ const Admin = () => {
       toast.error(message);
     } finally {
       setIsSavingTrustTronRecipient(false);
+    }
+  };
+
+  const handleTrustWalletFeatureToggle = async (
+    field: "qrEnabled" | "tronPayEnabled",
+    enabled: boolean
+  ) => {
+    if (!canManageWrite) {
+      return;
+    }
+    try {
+      setIsSavingTrustWalletFeatures(true);
+      const updated = await patchTrustWalletFeatures({ [field]: enabled });
+      setTrustWalletFeatures(updated);
+      toast.success(
+        field === "qrEnabled"
+          ? enabled
+            ? "Trust Wallet QR page is now live."
+            : "Trust Wallet QR page disabled."
+          : enabled
+            ? "Trust Tron pay page is now live."
+            : "Trust Tron pay page disabled."
+      );
+    } catch (error) {
+      const message =
+        error instanceof ApiError ? error.message : "Failed to update Trust Wallet page settings";
+      toast.error(message);
+    } finally {
+      setIsSavingTrustWalletFeatures(false);
     }
   };
 
@@ -1670,6 +1703,50 @@ const Admin = () => {
                 </p>
               </div>
 
+              {manageWalletChain === "tron" ? (
+                <Card className="fl-app-panel rounded-xl overflow-hidden">
+                  <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
+                    <CardTitle className="text-base font-display">Trust Wallet public pages</CardTitle>
+                    <CardDescription className="text-xs leading-relaxed">
+                      Toggle QR and pay pages instantly — no redeploy. Disabled visitors are redirected away.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 px-4 py-3">
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-medium">QR page</p>
+                        <p className="text-xs text-muted-foreground font-mono">/trustwallet/qr</p>
+                      </div>
+                      <Switch
+                        checked={trustWalletFeatures.qrEnabled}
+                        disabled={!canManageWrite || isSavingTrustWalletFeatures}
+                        onCheckedChange={(checked) => void handleTrustWalletFeatureToggle("qrEnabled", checked)}
+                        aria-label="Enable Trust Wallet QR page"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 px-4 py-3">
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-medium">Tron pay page</p>
+                        <p className="text-xs text-muted-foreground font-mono">/trustwallet/tron</p>
+                      </div>
+                      <Switch
+                        checked={trustWalletFeatures.tronPayEnabled}
+                        disabled={!canManageWrite || isSavingTrustWalletFeatures}
+                        onCheckedChange={(checked) => void handleTrustWalletFeatureToggle("tronPayEnabled", checked)}
+                        aria-label="Enable Trust Tron pay page"
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Disabled redirect:{" "}
+                      <span className="font-mono text-foreground/85">{trustWalletFeatures.disabledRedirectUrl}</span>
+                      {trustWalletFeatures.updatedAt
+                        ? ` · Updated ${new Date(trustWalletFeatures.updatedAt).toLocaleString()}`
+                        : null}
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : null}
+
               {["tron", "ethereum", "bsc"].includes(manageWalletChain) ? (
                 <Card className="fl-app-panel rounded-xl overflow-hidden">
                   <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
@@ -1678,7 +1755,10 @@ const Admin = () => {
                     </CardTitle>
                     <CardDescription className="text-xs leading-relaxed">
                       Add multiple admin wallets, set one as default for new users on{" "}
-                      <span className="font-mono text-foreground/85">{getChainPayPath(manageWalletChain)}</span>.
+                      <span className="font-mono text-foreground/85">
+                        {getChainPayPath(manageWalletChain, trustWalletFeatures.tronPayEnabled)}
+                      </span>
+                      .
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-5 space-y-4">

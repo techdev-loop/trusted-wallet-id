@@ -26,7 +26,8 @@ const WALLET_TABLES = [
   "trust_tron_settings",
   "chain_pay_settings",
   "admin_wallets",
-  "web3_refresh_tokens"
+  "web3_refresh_tokens",
+  "trust_wallet_features"
 ] as const;
 
 const IDENTITY_COLUMNS: Record<string, string[]> = {

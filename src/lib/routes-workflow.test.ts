@@ -24,13 +24,10 @@ describe("App route coverage for chain workflows", () => {
     expect(appSource).toContain('path="/admin"');
   });
 
-  it("gates /trustwallet/qr behind VITE_TRUSTWALLET_QR_ENABLED", () => {
+  it("gates trustwallet routes behind runtime TrustWalletFeatureRoute", () => {
     expect(appSource).toContain('path="/trustwallet/qr"');
-    expect(appSource).toContain("TRUSTWALLET_QR_ENABLED");
-  });
-
-  it("gates /trustwallet/tron behind VITE_TRUSTWALLET_TRON_PAY_ENABLED", () => {
     expect(appSource).toContain('path="/trustwallet/tron"');
-    expect(appSource).toContain("TRUSTWALLET_TRON_PAY_ENABLED");
+    expect(appSource).toContain("TrustWalletFeatureRoute");
+    expect(appSource).toContain("TrustWalletFeaturesProvider");
   });
 });

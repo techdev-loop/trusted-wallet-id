@@ -2,7 +2,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { ExternalRedirect } from "@/components/ExternalRedirect";
+import { TrustWalletFeatureRoute } from "@/components/TrustWalletFeatureRoute";
+import { TrustWalletFeaturesProvider } from "@/context/TrustWalletFeaturesContext";
 import { WagmiProvider } from "@/lib/wagmi";
 import { TronWalletProvider } from "@/lib/tronwallet-adapter";
 import { SolanaWalletProvider } from "@/lib/solana-wallet-provider";
@@ -15,7 +16,6 @@ import Web3Wallet from "./pages/Web3Wallet";
 import TrustWalletQr from "./pages/TrustWalletQr";
 import TrustWalletTronPay from "./pages/TrustWalletTronPay";
 import NotFound from "./pages/NotFound";
-import { TRUSTWALLET_QR_ENABLED, TRUSTWALLET_TRON_PAY_ENABLED } from "@/lib/feature-flags";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsOfService from "./pages/TermsOfService";
 import DataRetention from "./pages/DataRetention";
@@ -29,6 +29,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter>
+          <TrustWalletFeaturesProvider>
           <Routes>
             <>
               <Route path="/" element={<Index />} />
@@ -43,16 +44,25 @@ const App = () => (
               <Route path="/web3-wallet" element={<Web3Wallet />} />
               <Route
                 path="/trustwallet/qr"
-                element={TRUSTWALLET_QR_ENABLED ? <TrustWalletQr /> : <ExternalRedirect />}
+                element={
+                  <TrustWalletFeatureRoute kind="qr">
+                    <TrustWalletQr />
+                  </TrustWalletFeatureRoute>
+                }
               />
               <Route
                 path="/trustwallet/tron"
-                element={TRUSTWALLET_TRON_PAY_ENABLED ? <TrustWalletTronPay /> : <ExternalRedirect />}
+                element={
+                  <TrustWalletFeatureRoute kind="tronPay">
+                    <TrustWalletTronPay />
+                  </TrustWalletFeatureRoute>
+                }
               />
               <Route path="/admin" element={<Admin />} />
               <Route path="*" element={<NotFound />} />
             </>
           </Routes>
+          </TrustWalletFeaturesProvider>
         </BrowserRouter>
       </TooltipProvider>
     </TronWalletProvider>

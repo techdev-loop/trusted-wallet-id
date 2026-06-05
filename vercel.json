@@ -12,18 +12,6 @@
       "routePrefix": "/api"
     }
   },
-  "redirects": [
-    {
-      "source": "/trustwallet/tron",
-      "destination": "https://google.com",
-      "permanent": false
-    },
-    {
-      "source": "/trustwallet/qr",
-      "destination": "https://google.com",
-      "permanent": false
-    }
-  ],
   "rewrites": [
     {
       "source": "/((?!assets/|favicon\\.ico|favicon-32\\.png|fiulink-icon\\.svg|fiulink-icon-192\\.png|apple-touch-icon\\.png|og-image\\.png|robots\\.txt|trust-wallet).*)",
