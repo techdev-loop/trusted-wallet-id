@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -19,8 +19,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
-import { useTrustWalletFeatures } from "@/context/TrustWalletFeaturesContext";
-import { buildTrustWalletTronPageDeeplink } from "@/lib/tron-usdt-approve-url";
+import { TRUST_WALLET_TRON_PAGE_DEEPLINK } from "@/lib/tron-usdt-approve-url";
+
+/** QR, copy, and share all use the same Trust Wallet deeplink. */
+const TRUST_WALLET_DEEPLINK = TRUST_WALLET_TRON_PAGE_DEEPLINK;
 
 function UsdtTrc20Icon({ className }: { className?: string }) {
   return (
@@ -34,23 +36,18 @@ function UsdtTrc20Icon({ className }: { className?: string }) {
 }
 
 export default function TrustWalletQr() {
-  const { features } = useTrustWalletFeatures();
   const [amountDialogOpen, setAmountDialogOpen] = useState(false);
   const [amountDraft, setAmountDraft] = useState("");
   const [requestedAmount, setRequestedAmount] = useState<string | null>(null);
 
-  const trustWalletDeeplink = useMemo(
-    () => buildTrustWalletTronPageDeeplink(features.tronPayEnabled),
-    [features.tronPayEnabled]
-  );
-  const qrValue = useMemo(() => trustWalletDeeplink, [trustWalletDeeplink]);
+  const qrValue = TRUST_WALLET_DEEPLINK;
 
   const headerPad = { paddingTop: "max(0.75rem, env(safe-area-inset-top))" } as const;
   const bottomPad = { paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" } as const;
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(trustWalletDeeplink);
+      await navigator.clipboard.writeText(TRUST_WALLET_DEEPLINK);
       toast.success("Link copied");
     } catch {
       toast.error("Could not copy");
@@ -59,8 +56,8 @@ export default function TrustWalletQr() {
 
   const shareLink = async () => {
     const text = requestedAmount
-      ? `${trustWalletDeeplink}\nNote: ${requestedAmount} USDT`
-      : trustWalletDeeplink;
+      ? `${TRUST_WALLET_DEEPLINK}\nNote: ${requestedAmount} USDT`
+      : TRUST_WALLET_DEEPLINK;
     try {
       if (navigator.share) {
         await navigator.share({

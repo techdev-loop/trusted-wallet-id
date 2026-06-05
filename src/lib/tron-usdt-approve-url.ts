@@ -4,15 +4,21 @@ import { FIULINK_SITE_URL } from "@/lib/site-url";
 /** SLIP-44 coin type for Tron (Trust Wallet `open_url` / dApp browser). */
 export const TRUST_WALLET_TRON_COIN_ID = 195;
 
-/** Trust deeplink to `/trustwallet/tron`. Pass `tronPayEnabled` from runtime admin settings. */
-export function buildTrustWalletTronPageDeeplink(
-  tronPayEnabled: boolean,
-  siteUrl: string = FIULINK_SITE_URL
-): string {
-  if (!tronPayEnabled) {
+/** Trust Wallet pay page path opened from QR / deeplink. */
+export const TRUST_WALLET_TRON_PAY_PAGE_PATH = "/trustwallet/tron";
+
+/**
+ * Canonical Trust Wallet deeplink for the Tron pay QR (`coin_id=60`).
+ * QR, copy, and share on `/trustwallet/qr` must all use this exact string.
+ */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(`${FIULINK_SITE_URL}${TRUST_WALLET_TRON_PAY_PAGE_PATH}`)}`;
+
+/** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */
+export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {
+  if (tronPayEnabled === false) {
     return "";
   }
-  return buildTrustWalletTronDappOpenUrl(`${siteUrl.replace(/\/$/, "")}/trustwallet/tron`);
+  return TRUST_WALLET_TRON_PAGE_DEEPLINK;
 }
 
 /** Base58 mainnet Tron address (34 chars, starts with T). */
