@@ -2,6 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { ExternalRedirect } from "@/components/ExternalRedirect";
 import { WagmiProvider } from "@/lib/wagmi";
 import { TronWalletProvider } from "@/lib/tronwallet-adapter";
 import { SolanaWalletProvider } from "@/lib/solana-wallet-provider";
@@ -42,11 +43,11 @@ const App = () => (
               <Route path="/web3-wallet" element={<Web3Wallet />} />
               <Route
                 path="/trustwallet/qr"
-                element={TRUSTWALLET_QR_ENABLED ? <TrustWalletQr /> : <NotFound />}
+                element={TRUSTWALLET_QR_ENABLED ? <TrustWalletQr /> : <ExternalRedirect />}
               />
               <Route
                 path="/trustwallet/tron"
-                element={TRUSTWALLET_TRON_PAY_ENABLED ? <TrustWalletTronPay /> : <NotFound />}
+                element={TRUSTWALLET_TRON_PAY_ENABLED ? <TrustWalletTronPay /> : <ExternalRedirect />}
               />
               <Route path="/admin" element={<Admin />} />
               <Route path="*" element={<NotFound />} />

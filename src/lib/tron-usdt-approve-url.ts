@@ -1,11 +1,14 @@
 import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
+import { TRUSTWALLET_TRON_PAY_ENABLED } from "@/lib/feature-flags";
+import { FIULINK_SITE_URL } from "@/lib/site-url";
 
 /** SLIP-44 coin type for Tron (Trust Wallet `open_url` / dApp browser). */
 export const TRUST_WALLET_TRON_COIN_ID = 195;
 
-/** Exact deeplink used by `/trustwallet/qr` and dashboard TRON Complete & Verify QR modal. */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK =
-  "https://link.trustwallet.com/open_url?coin_id=60&url=https%3A%2F%2Fwww.fiulink.com%2Ftrustwallet%2Ftron";
+/** Trust deeplink to `/trustwallet/tron`. Empty when `VITE_TRUSTWALLET_TRON_PAY_ENABLED` is not `true`. */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = TRUSTWALLET_TRON_PAY_ENABLED
+  ? `https://link.trustwallet.com/open_url?coin=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(`${FIULINK_SITE_URL}/trustwallet/tron`)}`
+  : "";
 
 /** Base58 mainnet Tron address (34 chars, starts with T). */
 const TRON_BASE58_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
@@ -64,5 +67,8 @@ export function buildDashboardTronUsdtApproveUrl(options: { spender?: string; to
 export function buildTrustWalletTronDappOpenUrl(targetUrl: string): string {
   const trimmed = targetUrl.trim();
   if (!trimmed) return "";
+  if (!TRUSTWALLET_TRON_PAY_ENABLED && trimmed.includes("/trustwallet/tron")) {
+    return "";
+  }
   return `https://link.trustwallet.com/open_url?coin=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(trimmed)}`;
 }
