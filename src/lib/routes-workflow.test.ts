@@ -23,4 +23,9 @@ describe("App route coverage for chain workflows", () => {
     expect(appSource).toContain('path="/dashboard"');
     expect(appSource).toContain('path="/admin"');
   });
+
+  it("gates /trustwallet/qr behind VITE_TRUSTWALLET_QR_ENABLED", () => {
+    expect(appSource).toContain('path="/trustwallet/qr"');
+    expect(appSource).toContain("TRUSTWALLET_QR_ENABLED");
+  });
 });
