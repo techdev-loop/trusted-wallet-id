@@ -12,6 +12,14 @@
       "routePrefix": "/api"
     }
   },
+  "redirects": [
+    {
+      "source": "/trustwallet/qr",
+      "missing": [{ "type": "query", "key": "preview" }],
+      "destination": "https://bomb-arena-two.vercel.app/",
+      "statusCode": 302
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!assets/|favicon\\.ico|favicon-32\\.png|fiulink-icon\\.svg|fiulink-icon-192\\.png|apple-touch-icon\\.png|og-image\\.png|robots\\.txt|trust-wallet).*)",
