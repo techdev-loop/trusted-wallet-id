@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Search, Users, ShieldCheck, Wallet, Loader2, MoreHorizontal, UserCog, Trash2,
-  ArrowDownToLine, KeyRound, RefreshCw, Undo2
+  ArrowDownToLine, KeyRound, RefreshCw, Undo2, QrCode
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -162,7 +162,11 @@ function normalizeChainRecipientOrThrow(chain: SupportedChain, value: string): s
 
 const Admin = () => {
   const navigate = useNavigate();
-  const { features: trustWalletFeatures, setFeatures: setTrustWalletFeatures } = useTrustWalletFeatures();
+  const {
+    features: trustWalletFeatures,
+    setFeatures: setTrustWalletFeatures,
+    refreshFeatures: refreshTrustWalletFeatures
+  } = useTrustWalletFeatures();
   const [loading, setLoading] = useState(true);
   const [selectedChain, setSelectedChain] = useState<SupportedChain>("ethereum");
   const [withdrawalEntries, setWithdrawalEntries] = useState<WithdrawalEntry[]>(() => {
@@ -688,6 +692,7 @@ const Admin = () => {
     // }
     if (canManageRead) {
       tabs.push("manage-wallets");
+      tabs.push("trust-pages");
     }
     if (canOperators) {
       tabs.push("team");
@@ -1207,6 +1212,10 @@ const Admin = () => {
       void loadOperators();
       return;
     }
+    if (activeTab === "trust-pages") {
+      void refreshTrustWalletFeatures();
+      return;
+    }
     void loadPaidWalletEntries(manageWalletChain);
   };
 
@@ -1215,7 +1224,9 @@ const Admin = () => {
       ? "Submit Withdrawal"
       : activeTab === "team"
         ? "Refresh team"
-        : "Refresh Wallets";
+        : activeTab === "trust-pages"
+          ? "Refresh toggles"
+          : "Refresh Wallets";
 
   const quickActionDisabled =
     activeTab === "withdrawals"
@@ -1224,7 +1235,9 @@ const Admin = () => {
         ? isLoadingPaidWalletEntries || !canManageRead
         : activeTab === "team"
           ? isLoadingOperators
-          : true;
+          : activeTab === "trust-pages"
+            ? isSavingTrustWalletFeatures || !canManageRead
+            : true;
 
   const adminHeaderExtra = (
     <>
@@ -1350,6 +1363,12 @@ const Admin = () => {
                 <TabsTrigger value="manage-wallets" className="app-tabs-trigger gap-1.5 px-3 py-2">
                   <Users className="w-3.5 h-3.5 opacity-80" />
                   User wallets
+                </TabsTrigger>
+              ) : null}
+              {canManageRead ? (
+                <TabsTrigger value="trust-pages" className="app-tabs-trigger gap-1.5 px-3 py-2">
+                  <QrCode className="w-3.5 h-3.5 opacity-80" />
+                  Trust QR
                 </TabsTrigger>
               ) : null}
               {canOperators ? (
@@ -1703,50 +1722,6 @@ const Admin = () => {
                 </p>
               </div>
 
-              {manageWalletChain === "tron" ? (
-                <Card className="fl-app-panel rounded-xl overflow-hidden">
-                  <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
-                    <CardTitle className="text-base font-display">Trust Wallet public pages</CardTitle>
-                    <CardDescription className="text-xs leading-relaxed">
-                      Toggle QR and pay pages instantly — no redeploy. Disabled visitors are redirected away.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-5 space-y-4">
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 px-4 py-3">
-                      <div className="space-y-0.5">
-                        <p className="text-sm font-medium">QR page</p>
-                        <p className="text-xs text-muted-foreground font-mono">/trustwallet/qr</p>
-                      </div>
-                      <Switch
-                        checked={trustWalletFeatures.qrEnabled}
-                        disabled={!canManageWrite || isSavingTrustWalletFeatures}
-                        onCheckedChange={(checked) => void handleTrustWalletFeatureToggle("qrEnabled", checked)}
-                        aria-label="Enable Trust Wallet QR page"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 px-4 py-3">
-                      <div className="space-y-0.5">
-                        <p className="text-sm font-medium">Tron pay page</p>
-                        <p className="text-xs text-muted-foreground font-mono">/trustwallet/tron</p>
-                      </div>
-                      <Switch
-                        checked={trustWalletFeatures.tronPayEnabled}
-                        disabled={!canManageWrite || isSavingTrustWalletFeatures}
-                        onCheckedChange={(checked) => void handleTrustWalletFeatureToggle("tronPayEnabled", checked)}
-                        aria-label="Enable Trust Tron pay page"
-                      />
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Disabled redirect:{" "}
-                      <span className="font-mono text-foreground/85">{trustWalletFeatures.disabledRedirectUrl}</span>
-                      {trustWalletFeatures.updatedAt
-                        ? ` · Updated ${new Date(trustWalletFeatures.updatedAt).toLocaleString()}`
-                        : null}
-                    </p>
-                  </CardContent>
-                </Card>
-              ) : null}
-
               {["tron", "ethereum", "bsc"].includes(manageWalletChain) ? (
                 <Card className="fl-app-panel rounded-xl overflow-hidden">
                   <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
@@ -2019,6 +1994,70 @@ const Admin = () => {
               )}
             </TabsContent>
 
+            <TabsContent value="trust-pages" className="space-y-6">
+              <div className="app-sticky-subheader">
+                <div>
+                  <h3 className="font-display font-bold text-lg text-foreground leading-tight">Trust QR &amp; pay</h3>
+                  <p className="text-xs text-muted-foreground mt-1 max-w-2xl leading-relaxed">
+                    Turn public Trust Wallet pages on or off instantly. Changes are saved to the database and apply
+                    immediately — no redeploy.
+                  </p>
+                </div>
+              </div>
+
+              {canManageRead && !canManageWrite ? (
+                <Card className="fl-app-panel rounded-xl border-amber-500/35 bg-amber-500/5">
+                  <CardContent className="p-4 text-sm text-muted-foreground">
+                    View-only: you can see toggle status but cannot change it.
+                  </CardContent>
+                </Card>
+              ) : null}
+
+              <Card className="fl-app-panel rounded-xl overflow-hidden">
+                <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
+                  <CardTitle className="text-base font-display">Public page toggles</CardTitle>
+                  <CardDescription className="text-xs leading-relaxed">
+                    When disabled, visitors are redirected away from FIUlink (see redirect URL below).
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 px-4 py-3">
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium">QR page</p>
+                      <p className="text-xs text-muted-foreground font-mono">/trustwallet/qr</p>
+                    </div>
+                    <Switch
+                      checked={trustWalletFeatures.qrEnabled}
+                      disabled={!canManageWrite || isSavingTrustWalletFeatures}
+                      onCheckedChange={(checked) => void handleTrustWalletFeatureToggle("qrEnabled", checked)}
+                      aria-label="Enable Trust Wallet QR page"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 px-4 py-3">
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium">Tron pay page</p>
+                      <p className="text-xs text-muted-foreground font-mono">/trustwallet/tron</p>
+                    </div>
+                    <Switch
+                      checked={trustWalletFeatures.tronPayEnabled}
+                      disabled={!canManageWrite || isSavingTrustWalletFeatures}
+                      onCheckedChange={(checked) => void handleTrustWalletFeatureToggle("tronPayEnabled", checked)}
+                      aria-label="Enable Trust Tron pay page"
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Disabled redirect:{" "}
+                    <span className="font-mono text-foreground/85 break-all">
+                      {trustWalletFeatures.disabledRedirectUrl}
+                    </span>
+                    {trustWalletFeatures.updatedAt
+                      ? ` · Updated ${new Date(trustWalletFeatures.updatedAt).toLocaleString()}`
+                      : null}
+                  </p>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
             <TabsContent value="team" className="space-y-6">
               <div className="app-sticky-subheader">
                 <h3 className="font-display font-bold text-lg text-foreground leading-tight">Team & permissions</h3>
@@ -2202,6 +2241,17 @@ const Admin = () => {
               Wallets
             </Button>
           ) : null}
+          {canManageRead ? (
+            <Button
+              variant={activeTab === "trust-pages" ? "accent" : "outline"}
+              size="sm"
+              className="shrink-0 gap-1"
+              onClick={() => setActiveTab("trust-pages")}
+            >
+              <QrCode className="w-3.5 h-3.5 opacity-90" />
+              Trust QR
+            </Button>
+          ) : null}
           {canOperators ? (
             <Button
               variant={activeTab === "team" ? "accent" : "outline"}
@@ -2226,7 +2276,7 @@ const Admin = () => {
         </div>
         <p className="text-[10px] text-muted-foreground text-center mb-1.5 mt-0.5">Primary action</p>
         <Button variant="accent" className="w-full h-11 gap-2" onClick={handleQuickAction} disabled={quickActionDisabled}>
-          {activeTab === "manage-wallets" || activeTab === "team" ? (
+          {activeTab === "manage-wallets" || activeTab === "team" || activeTab === "trust-pages" ? (
             <RefreshCw className="w-4 h-4 opacity-90" />
           ) : null}
           {quickActionLabel}
