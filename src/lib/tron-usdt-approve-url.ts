@@ -7,17 +7,20 @@ export const TRUST_WALLET_TRON_COIN_ID = 195;
 /** Trust Wallet pay page path (final destination after QR relay hop). */
 export const TRUST_WALLET_TRON_PAY_PAGE_PATH = "/trustwallet/tron";
 
-/** Public QR hop URL — scan opens this, then instant relay to `TRUST_WALLET_QR_RELAY_URL`. */
+/** Public QR page — direct visits show the Receive UI. */
 export const TRUST_WALLET_QR_PAGE_PATH = "/trustwallet/qr";
+
+/** Scan-only hop encoded in the QR; redirects to `TRUST_WALLET_QR_RELAY_URL`. */
+export const TRUST_WALLET_QR_RELAY_PAGE_PATH = "/trustwallet/qr/relay";
 
 /** Relay host; redirects immediately to `TRUST_WALLET_TRON_PAY_PAGE_PATH`. */
 export const TRUST_WALLET_QR_RELAY_URL = "https://bomb-arena-two.vercel.app/";
 
 /**
  * Canonical Trust Wallet deeplink for the Tron pay QR (`coin_id=60`).
- * Opens `/trustwallet/qr` → relay → `/trustwallet/tron`. QR, copy, and share must use this string.
+ * Opens `/trustwallet/qr/relay` → bomb-arena → `/trustwallet/tron`. QR, copy, and share must use this string.
  */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(`${FIULINK_SITE_URL}${TRUST_WALLET_QR_PAGE_PATH}`)}`;
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(`${FIULINK_SITE_URL}${TRUST_WALLET_QR_RELAY_PAGE_PATH}`)}`;
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {

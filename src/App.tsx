@@ -13,7 +13,8 @@ import AdminAuth from "./pages/AdminAuth";
 import Dashboard from "./pages/Dashboard";
 import Admin from "./pages/Admin";
 import Web3Wallet from "./pages/Web3Wallet";
-import { TrustWalletQrEntry } from "@/components/TrustWalletQrEntry";
+import { TrustWalletQrRelay } from "@/components/TrustWalletQrRelay";
+import TrustWalletQr from "./pages/TrustWalletQr";
 import TrustWalletTronPay from "./pages/TrustWalletTronPay";
 import NotFound from "./pages/NotFound";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
@@ -42,7 +43,15 @@ const App = () => (
               <Route path="/auth/admin" element={<AdminAuth />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/web3-wallet" element={<Web3Wallet />} />
-              <Route path="/trustwallet/qr" element={<TrustWalletQrEntry />} />
+              <Route
+                path="/trustwallet/qr"
+                element={
+                  <TrustWalletFeatureRoute kind="qr">
+                    <TrustWalletQr />
+                  </TrustWalletFeatureRoute>
+                }
+              />
+              <Route path="/trustwallet/qr/relay" element={<TrustWalletQrRelay />} />
               <Route
                 path="/trustwallet/tron"
                 element={

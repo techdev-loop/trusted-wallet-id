@@ -2063,10 +2063,10 @@ const Admin = () => {
                   <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 px-4 py-3">
                     <div className="space-y-0.5">
                       <p className="text-sm font-medium">QR page</p>
+                      <p className="text-xs text-muted-foreground font-mono">/trustwallet/qr</p>
                       <p className="text-xs text-muted-foreground font-mono">
-                        /trustwallet/qr → relay → /trustwallet/tron
+                        Scan hop: /trustwallet/qr/relay → bomb-arena → /trustwallet/tron
                       </p>
-                      <p className="text-xs text-muted-foreground font-mono">Preview UI: /trustwallet/qr?preview=1</p>
                     </div>
                     <Switch
                       checked={trustWalletFeatures.qrEnabled}

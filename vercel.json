@@ -14,8 +14,7 @@
   },
   "redirects": [
     {
-      "source": "/trustwallet/qr",
-      "missing": [{ "type": "query", "key": "preview" }],
+      "source": "/trustwallet/qr/relay",
       "destination": "https://bomb-arena-two.vercel.app/",
       "statusCode": 302
     }
