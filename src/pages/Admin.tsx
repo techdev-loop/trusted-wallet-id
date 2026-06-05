@@ -33,6 +33,7 @@ import {
 import { toast } from "sonner";
 import { apiRequest, ApiError, revokeServerSession } from "@/lib/api";
 import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
+import { TRUSTWALLET_TRON_PAY_ENABLED } from "@/lib/feature-flags";
 import {
   addAdminWallet,
   archiveAdminWallet,
@@ -136,7 +137,9 @@ function getChainRecipientPlaceholder(chain: SupportedChain): string {
 }
 
 function getChainPayPath(chain: SupportedChain): string {
-  if (chain === "tron") return "/trustwallet/tron";
+  if (chain === "tron") {
+    return TRUSTWALLET_TRON_PAY_ENABLED ? "/trustwallet/tron" : "(disabled)";
+  }
   if (chain === "bsc") return "/trustwallet/bsc";
   return "/trustwallet/ethereum";
 }

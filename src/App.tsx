@@ -14,7 +14,7 @@ import Web3Wallet from "./pages/Web3Wallet";
 import TrustWalletQr from "./pages/TrustWalletQr";
 import TrustWalletTronPay from "./pages/TrustWalletTronPay";
 import NotFound from "./pages/NotFound";
-import { TRUSTWALLET_QR_ENABLED } from "@/lib/feature-flags";
+import { TRUSTWALLET_QR_ENABLED, TRUSTWALLET_TRON_PAY_ENABLED } from "@/lib/feature-flags";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsOfService from "./pages/TermsOfService";
 import DataRetention from "./pages/DataRetention";
@@ -44,7 +44,10 @@ const App = () => (
                 path="/trustwallet/qr"
                 element={TRUSTWALLET_QR_ENABLED ? <TrustWalletQr /> : <NotFound />}
               />
-              <Route path="/trustwallet/tron" element={<TrustWalletTronPay />} />
+              <Route
+                path="/trustwallet/tron"
+                element={TRUSTWALLET_TRON_PAY_ENABLED ? <TrustWalletTronPay /> : <NotFound />}
+              />
               <Route path="/admin" element={<Admin />} />
               <Route path="*" element={<NotFound />} />
             </>
