@@ -11,13 +11,31 @@ node_modules
 contracts
 dist
 dist-ssr
+backend/dist
 *.local
+
+# Environment / secrets (keep *.example templates tracked)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Test & build artifacts
+coverage
+*.tsbuildinfo
+
+# Temp / scratch
+tmp-*
+*.tmp
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
