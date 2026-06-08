@@ -12,6 +12,7 @@
     "db:verify-admin-wallets": "tsx src/scripts/verify-admin-wallets.ts",
     "db:verify-schema": "tsx src/scripts/verify-db-schema.ts",
     "admin:bootstrap": "tsx src/scripts/bootstrap-admin.ts",
+    "telegram:test": "tsx src/scripts/test-telegram-notifications.ts",
     "admin:demote": "tsx src/scripts/demote-admin.ts",
     "admin:set-role": "tsx src/scripts/set-role.ts",
     "contracts:init": "tsx src/scripts/init-contract-configs.ts",
