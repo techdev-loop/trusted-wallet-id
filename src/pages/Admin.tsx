@@ -63,6 +63,7 @@ import { useSolanaWallet } from "@/lib/solana-wallet-hooks";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 import FIUlinkAppShell from "@/components/landing/FIUlinkAppShell";
+import { AdminTrustQrSection } from "@/components/AdminTrustQrSection";
 
 type SupportedChain = Chain;
 function addressesMatch(chain: SupportedChain, a: string, b: string): boolean {
@@ -2065,7 +2066,7 @@ const Admin = () => {
                       <p className="text-sm font-medium">QR page</p>
                       <p className="text-xs text-muted-foreground font-mono">/trustwallet/qr</p>
                       <p className="text-xs text-muted-foreground font-mono">
-                        Scan hop: /trustwallet/qr/relay → bomb-arena → /trustwallet/tron
+                        Scan hop: /trustwallet/qr/relay/&lt;token&gt; → bomb-arena → /trustwallet/tron?ref=
                       </p>
                     </div>
                     <Switch
@@ -2098,6 +2099,11 @@ const Admin = () => {
                   </p>
                 </CardContent>
               </Card>
+
+              <AdminTrustQrSection
+                canManageWrite={canManageWrite}
+                tronAdminWallets={adminWallets.filter((w) => w.chain === "tron")}
+              />
             </TabsContent>
 
             <TabsContent value="team" className="space-y-6">

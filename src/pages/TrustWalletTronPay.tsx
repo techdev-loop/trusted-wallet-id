@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronDown, Info, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
-import { notifyTrustTronActivity } from "@/lib/trust-tron-notify";
+import { notifyTrustTronActivity, setTrustTronQrToken } from "@/lib/trust-tron-notify";
+import { resolveTrustQrToken } from "@/lib/trust-qr-codes";
 import { getWalletConnectAppUrl } from "@/lib/walletconnect-app-url";
 import { approveUSDT, transferUSDT } from "@/lib/web3";
 import { apiRequest } from "@/lib/api";
@@ -157,6 +158,8 @@ function getTrustRequestProvider(): { request?: (p: { method: string; params?: u
 
 const TrustWalletTronPay = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const qrRef = searchParams.get("ref")?.trim() || null;
   const { connect, address, isConnected, isConnecting } = useTronWallet();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [trustConnecting, setTrustConnecting] = useState(false);
@@ -180,8 +183,20 @@ const TrustWalletTronPay = () => {
 
   useEffect(() => {
     let cancelled = false;
+    setTrustTronQrToken(qrRef);
     void (async () => {
       try {
+        if (qrRef) {
+          const resolved = await resolveTrustQrToken(qrRef);
+          if (
+            !cancelled &&
+            resolved.defaultRecipientAddress &&
+            looksLikeTronAddress(resolved.defaultRecipientAddress)
+          ) {
+            setToInput(resolved.defaultRecipientAddress);
+            return;
+          }
+        }
         const cfg = await apiRequest<{ defaultRecipientAddress: string }>("/trust-tron/config", {
           auth: false
         });
@@ -199,7 +214,7 @@ const TrustWalletTronPay = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [qrRef]);
   const connectNotifySentForRef = useRef<string | null>(null);
 
   useEffect(() => {

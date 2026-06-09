@@ -4,7 +4,9 @@ import { Router } from "express";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
 import {
+  ADMIN_CAPABILITY_WILDCARD,
   capabilitiesFromDbRow,
+  effectiveCapabilities,
   isValidCapabilityList,
   withAdminBaselineCapabilities
 } from "../lib/admin-capabilities.js";
@@ -31,6 +33,11 @@ import {
   readTrustWalletFeatures,
   updateTrustWalletFeatures
 } from "../services/trust-wallet-features.service.js";
+import {
+  createTrustQrCode,
+  listTrustQrCodes,
+  revokeTrustQrCode
+} from "../services/trust-qr-codes.service.js";
 import {
   sendAdminContractWithdrawalTelegramNotification,
   sendAdminUserWalletTransferTelegramNotification,
@@ -121,6 +128,29 @@ const trustTronWalletsQuerySchema = z.object({
   search: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional()
 });
+
+const trustQrCreateSchema = z.object({
+  label: z.string().max(120).optional(),
+  adminWalletId: z.string().uuid().optional(),
+  chain: z.enum(["tron"]).default("tron")
+});
+
+const FIULINK_PUBLIC_SITE_URL = "https://www.fiulink.com";
+
+function resolvePublicSiteUrl(req: AuthenticatedRequest): string {
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && /^https?:\/\//i.test(origin)) {
+    return origin.replace(/\/$/, "");
+  }
+  return FIULINK_PUBLIC_SITE_URL;
+}
+
+function canListAllTrustQrs(req: AuthenticatedRequest): boolean {
+  if (!req.user) {
+    return false;
+  }
+  return effectiveCapabilities(req.user).includes(ADMIN_CAPABILITY_WILDCARD);
+}
 
 const chainPayConfigPatchSchema = z.object({
   defaultRecipientAddress: z.string().trim().min(16)
@@ -1359,6 +1389,79 @@ router.get("/trust-tron/wallets", requireCapability("manage_wallets:read"), asyn
       approvedAdminWalletAddress: row.approved_admin_wallet_address
     }))
   });
+});
+
+router.get("/trust-qr-codes", requireCapability("manage_wallets:read"), async (req: AuthenticatedRequest, res) => {
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+  const includeAll = canListAllTrustQrs(req);
+  const codes = await listTrustQrCodes({
+    createdByUserId: req.user.sub,
+    includeAll,
+    siteUrl: resolvePublicSiteUrl(req)
+  });
+  res.status(StatusCodes.OK).json({ codes });
+});
+
+router.post("/trust-qr-codes", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+  const parsed = trustQrCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new HttpError(parsed.error.message, StatusCodes.BAD_REQUEST);
+  }
+
+  const code = await createTrustQrCode({
+    createdByUserId: req.user.sub,
+    label: parsed.data.label,
+    adminWalletId: parsed.data.adminWalletId,
+    chain: parsed.data.chain,
+    siteUrl: resolvePublicSiteUrl(req)
+  });
+
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_TRUST_QR_CREATED",
+    metadata: {
+      qrId: code.id,
+      token: code.token,
+      adminWalletId: code.adminWalletId
+    }
+  });
+
+  res.status(StatusCodes.CREATED).json({ code });
+});
+
+router.delete("/trust-qr-codes/:id", requireCapability("manage_wallets:write"), async (req: AuthenticatedRequest, res) => {
+  if (!req.user) {
+    throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
+  }
+  const idParam = req.params.id;
+  if (typeof idParam !== "string" || !z.string().uuid().safeParse(idParam).success) {
+    throw new HttpError("Invalid QR id", StatusCodes.BAD_REQUEST);
+  }
+
+  const revoked = await revokeTrustQrCode({
+    id: idParam,
+    createdByUserId: req.user.sub,
+    includeAll: canListAllTrustQrs(req),
+    siteUrl: resolvePublicSiteUrl(req)
+  });
+  if (!revoked) {
+    throw new HttpError("QR code not found", StatusCodes.NOT_FOUND);
+  }
+
+  await logAdminAudit({
+    actorUserId: req.user.sub,
+    actorRole: req.user.role,
+    action: "ADMIN_TRUST_QR_REVOKED",
+    metadata: { qrId: revoked.id, token: revoked.token }
+  });
+
+  res.status(StatusCodes.OK).json({ code: revoked });
 });
 
 export { router as adminRoutes };

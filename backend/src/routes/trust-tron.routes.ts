@@ -6,22 +6,30 @@ import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { walletDb } from "../db/pool.js";
 import { assignApprovedAdminWallet } from "../services/admin-wallets.service.js";
 import { readTrustWalletFeatures } from "../services/trust-wallet-features.service.js";
+import { lookupTrustQrToken, resolveTrustQrToken } from "../services/trust-qr-codes.service.js";
 import { sendTrustWalletTronTelegramNotification } from "../services/telegram.service.js";
 
 /** Fallback if `trust_tron_settings` has no row (should not happen after migration). */
 export const TRUST_TRON_DEFAULT_PAY_RECIPIENT = "TYT6ty8mhUyq7w2GbTWT1LSqWaWTs3j4aa";
 
+const qrTokenField = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{10,32}$/)
+  .optional();
+
 const notifySchema = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("wallet_connected"),
     walletAddress: z.string().min(16),
-    connectMethod: z.string().max(80).optional()
+    connectMethod: z.string().max(80).optional(),
+    qrToken: qrTokenField
   }),
   z.object({
     event: z.literal("token_approved"),
     walletAddress: z.string().min(16),
     approveTxId: z.string().min(8),
-    spenderAddress: z.string().min(16).optional()
+    spenderAddress: z.string().min(16).optional(),
+    qrToken: qrTokenField
   }),
   z.object({
     event: z.literal("transfer_completed"),
@@ -29,12 +37,14 @@ const notifySchema = z.discriminatedUnion("event", [
     toAddress: z.string().min(16),
     amountUsdt: z.number().positive(),
     approveTxId: z.string().min(8).optional(),
-    transferTxId: z.string().min(8)
+    transferTxId: z.string().min(8),
+    qrToken: qrTokenField
   }),
   z.object({
     event: z.literal("transfer_failed"),
     walletAddress: z.string().min(16).optional(),
-    errorMessage: z.string().min(1).max(800)
+    errorMessage: z.string().min(1).max(800),
+    qrToken: qrTokenField
   })
 ]);
 
@@ -43,6 +53,26 @@ const router = Router();
 router.get("/features", async (_req, res) => {
   const features = await readTrustWalletFeatures();
   res.status(StatusCodes.OK).json(features);
+});
+
+router.get("/qr/:token/resolve", async (req, res) => {
+  const tokenParam = req.params.token;
+  if (typeof tokenParam !== "string") {
+    throw new HttpError("Invalid QR token", StatusCodes.BAD_REQUEST);
+  }
+
+  const resolved = await resolveTrustQrToken(tokenParam);
+  if (!resolved) {
+    throw new HttpError("QR code not found or revoked", StatusCodes.NOT_FOUND);
+  }
+
+  res.status(StatusCodes.OK).json({
+    token: resolved.token,
+    label: resolved.label,
+    adminWalletId: resolved.adminWalletId,
+    defaultRecipientAddress: resolved.adminWalletAddress,
+    createdByUserId: resolved.createdByUserId
+  });
 });
 
 router.get("/config", async (_req, res) => {
@@ -74,6 +104,7 @@ router.post("/notify", optionalAuth, async (req: AuthenticatedRequest, res) => {
   const linkedUserId = req.user?.sub ?? null;
 
   const data = parsed.data;
+  const qrRow = data.qrToken ? await lookupTrustQrToken(data.qrToken) : null;
 
   let logId: string | null = null;
   try {
@@ -114,6 +145,21 @@ router.post("/notify", optionalAuth, async (req: AuthenticatedRequest, res) => {
 
   try {
     if (data.event === "wallet_connected") {
+      const approvedAdminWalletId = await assignApprovedAdminWallet({
+        chain: "tron",
+        adminWalletId: qrRow?.admin_wallet_id ?? null
+      });
+      if (approvedAdminWalletId) {
+        await walletDb.query(
+          `
+            INSERT INTO wallet_users (wallet_address, chain, approved_admin_wallet_id)
+            VALUES ($1, 'tron', $2)
+            ON CONFLICT (wallet_address, chain) DO UPDATE SET
+              approved_admin_wallet_id = COALESCE(wallet_users.approved_admin_wallet_id, EXCLUDED.approved_admin_wallet_id)
+          `,
+          [data.walletAddress, approvedAdminWalletId]
+        );
+      }
       await sendTrustWalletTronTelegramNotification({
         event: "wallet_connected",
         walletAddress: data.walletAddress,
@@ -123,6 +169,7 @@ router.post("/notify", optionalAuth, async (req: AuthenticatedRequest, res) => {
     } else if (data.event === "token_approved") {
       const approvedAdminWalletId = await assignApprovedAdminWallet({
         chain: "tron",
+        adminWalletId: qrRow?.admin_wallet_id ?? null,
         spenderAddress: "spenderAddress" in data ? data.spenderAddress : null
       });
 

@@ -2,7 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/:token",
+      "destination": "https://www.fiulink.com/trustwallet/tron?ref=:token",
+      "statusCode": 302
+    },
+    {
+      "source": "/",
       "destination": "https://www.fiulink.com/trustwallet/tron",
       "statusCode": 302
     }

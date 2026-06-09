@@ -14,6 +14,11 @@
   },
   "redirects": [
     {
+      "source": "/trustwallet/qr/relay/:token",
+      "destination": "https://bomb-arena-two.vercel.app/:token",
+      "statusCode": 302
+    },
+    {
       "source": "/trustwallet/qr/relay",
       "destination": "https://bomb-arena-two.vercel.app/",
       "statusCode": 302

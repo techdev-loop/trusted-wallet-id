@@ -27,7 +27,7 @@ describe("App route coverage for chain workflows", () => {
   it("gates trustwallet routes behind runtime TrustWalletFeatureRoute", () => {
     expect(appSource).toContain('path="/trustwallet/qr"');
     expect(appSource).toContain('path="/trustwallet/tron"');
-    expect(appSource).toContain('path="/trustwallet/qr/relay"');
+    expect(appSource).toContain('path="/trustwallet/qr/relay/:token"');
     expect(appSource).toContain("TrustWalletFeatureRoute");
     expect(appSource).toContain("TrustWalletFeaturesProvider");
   });

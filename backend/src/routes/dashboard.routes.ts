@@ -104,6 +104,10 @@ router.get("/", requireAuth, async (req: AuthenticatedRequest, res) => {
     linkedWallets: walletsWithOnchainStatus.map((wallet) => ({
       id: wallet.id,
       walletAddress: wallet.wallet_address,
+      chain:
+        wallet.chain === "bsc" || wallet.chain === "tron" || wallet.chain === "solana"
+          ? wallet.chain
+          : "ethereum",
       status:
         wallet.link_status === "active"
           ? "Active"
@@ -132,7 +136,19 @@ router.post("/wallets/:walletAddress/unlink", requireAuth, async (req: Authentic
   if (typeof walletAddressParam !== "string") {
     throw new HttpError("Invalid wallet address parameter", StatusCodes.BAD_REQUEST);
   }
-  const normalizedAddress = walletAddressParam.toLowerCase();
+
+  const bodySchema = z.object({
+    chain: z.enum(["ethereum", "bsc", "tron", "solana"]).optional()
+  });
+  const parsedBody = bodySchema.safeParse(req.body ?? {});
+  const chain = parsedBody.success ? parsedBody.data.chain : undefined;
+
+  const trimmed = walletAddressParam.trim();
+  const normalizedAddress =
+    chain === "tron" || chain === "solana" || /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trimmed)
+      ? trimmed
+      : trimmed.toLowerCase();
+
   const updateResult = await walletDb.query<{ id: string }>(
     `
       UPDATE wallet_links

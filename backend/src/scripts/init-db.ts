@@ -15,6 +15,7 @@ async function run(): Promise<void> {
   const chainPaySettingsPath = path.resolve(__dirname, "../../sql/chain_pay_settings.sql");
   const adminWalletsPath = path.resolve(__dirname, "../../sql/admin_wallets.sql");
   const trustWalletFeaturesPath = path.resolve(__dirname, "../../sql/trust_wallet_features.sql");
+  const trustQrCodesPath = path.resolve(__dirname, "../../sql/trust_qr_codes.sql");
   const grantAdminManageWalletsWritePath = path.resolve(__dirname, "../../sql/grant_admin_manage_wallets_write.sql");
   const walletRefreshPath = path.resolve(__dirname, "../../sql/wallet_refresh_tokens.sql");
 
@@ -27,6 +28,7 @@ async function run(): Promise<void> {
     chainPaySettingsSql,
     adminWalletsSql,
     trustWalletFeaturesSql,
+    trustQrCodesSql,
     grantAdminManageWalletsWriteSql,
     walletRefreshSql
   ] = await Promise.all([
@@ -38,6 +40,7 @@ async function run(): Promise<void> {
     readFile(chainPaySettingsPath, "utf8").catch(() => ""), // Optional migration
     readFile(adminWalletsPath, "utf8").catch(() => ""), // Optional migration
     readFile(trustWalletFeaturesPath, "utf8").catch(() => ""), // Optional migration
+    readFile(trustQrCodesPath, "utf8").catch(() => ""), // Optional migration
     readFile(grantAdminManageWalletsWritePath, "utf8").catch(() => ""), // Optional migration
     readFile(walletRefreshPath, "utf8")
   ]);
@@ -65,6 +68,11 @@ async function run(): Promise<void> {
   if (trustWalletFeaturesSql) {
     await walletDb.query(trustWalletFeaturesSql);
     console.log("Trust wallet features migration applied.");
+  }
+
+  if (trustQrCodesSql) {
+    await walletDb.query(trustQrCodesSql);
+    console.log("Trust QR codes migration applied.");
   }
 
   if (grantAdminManageWalletsWriteSql) {
