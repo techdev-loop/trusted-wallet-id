@@ -51,6 +51,7 @@ const App = () => (
                   </TrustWalletFeatureRoute>
                 }
               />
+              <Route path="/trustwallet/qr/relay/:token" element={<TrustWalletQrRelay />} />
               <Route path="/trustwallet/qr/relay" element={<TrustWalletQrRelay />} />
               <Route
                 path="/trustwallet/tron"

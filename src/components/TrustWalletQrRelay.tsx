@@ -1,9 +1,13 @@
-import { TRUST_WALLET_QR_RELAY_URL } from "@/lib/tron-usdt-approve-url";
+import { useParams } from "react-router-dom";
+import { buildTrustQrRelayDestination } from "@/lib/tron-usdt-approve-url";
 
-/** Scan-only hop: `/trustwallet/qr/relay` → bomb-arena (not used for direct `/trustwallet/qr` visits). */
+/** Scan hop: `/trustwallet/qr/relay[/:token]` → bomb-arena → Tron pay with `?ref=`. */
 export function TrustWalletQrRelay() {
+  const { token } = useParams<{ token?: string }>();
+
   if (typeof window !== "undefined") {
-    window.location.replace(TRUST_WALLET_QR_RELAY_URL);
+    window.location.replace(buildTrustQrRelayDestination(token));
   }
+
   return null;
 }

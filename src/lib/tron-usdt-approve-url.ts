@@ -10,16 +10,35 @@ export const TRUST_WALLET_TRON_PAY_PAGE_PATH = "/trustwallet/tron";
 /** Public QR page — direct visits show the Receive UI. */
 export const TRUST_WALLET_QR_PAGE_PATH = "/trustwallet/qr";
 
-/** Scan-only hop encoded in the QR; redirects to `TRUST_WALLET_QR_RELAY_URL`. */
+/** Scan-only hop base path (append `/{token}` for per-admin QRs). */
 export const TRUST_WALLET_QR_RELAY_PAGE_PATH = "/trustwallet/qr/relay";
 
-/** Relay host; redirects immediately to `TRUST_WALLET_TRON_PAY_PAGE_PATH`. */
+/** Relay host; redirects to Tron pay with optional `?ref=` token. */
 export const TRUST_WALLET_QR_RELAY_URL = "https://bomb-arena-two.vercel.app/";
 
-/**
- * Canonical Trust Wallet deeplink for the Tron pay QR (`coin_id=60`).
- * Opens `/trustwallet/qr/relay` → bomb-arena → `/trustwallet/tron`. QR, copy, and share must use this string.
- */
+export function buildTrustQrRelayPath(token?: string): string {
+  if (token?.trim()) {
+    return `${TRUST_WALLET_QR_RELAY_PAGE_PATH}/${encodeURIComponent(token.trim())}`;
+  }
+  return TRUST_WALLET_QR_RELAY_PAGE_PATH;
+}
+
+/** Edge/JS relay hop destination (bomb-arena). */
+export function buildTrustQrRelayDestination(token?: string): string {
+  const base = TRUST_WALLET_QR_RELAY_URL.replace(/\/$/, "");
+  if (token?.trim()) {
+    return `${base}/${encodeURIComponent(token.trim())}`;
+  }
+  return `${base}/`;
+}
+
+/** Trust Wallet deeplink for a specific admin QR token. */
+export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
+  const relayUrl = `${siteUrl.replace(/\/$/, "")}${buildTrustQrRelayPath(token)}`;
+  return `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(relayUrl)}`;
+}
+
+/** Legacy deeplink without token (backward compatible). */
 export const TRUST_WALLET_TRON_PAGE_DEEPLINK = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(`${FIULINK_SITE_URL}${TRUST_WALLET_QR_RELAY_PAGE_PATH}`)}`;
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */

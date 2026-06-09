@@ -43,12 +43,22 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface DashboardData {
   identityVerificationStatus: "verified" | "pending" | "not_started" | "rejected" | "error";
   linkedWallets: Array<{
     id: string;
     walletAddress: string;
+    chain: Chain;
     status: "Active" | "Pending Verification" | "Unlinked";
     linkedAt: string | null;
     unlinkedAt: string | null;
@@ -126,6 +136,8 @@ const Dashboard = () => {
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
   const [selectedChain, setSelectedChain] = useState<Chain>("ethereum");
   const [activeTab, setActiveTab] = useState("wallets");
+  const [walletPendingRemove, setWalletPendingRemove] = useState<DashboardData["linkedWallets"][number] | null>(null);
+  const [isRemovingWallet, setIsRemovingWallet] = useState(false);
 
   const session = getSession();
   const canAccessAdmin = session?.user.role === "admin" || session?.user.role === "compliance";
@@ -545,6 +557,32 @@ const Dashboard = () => {
     }
   };
 
+  const confirmRemoveWallet = async () => {
+    if (!walletPendingRemove) {
+      return;
+    }
+    try {
+      setIsRemovingWallet(true);
+      await apiRequest(`/dashboard/wallets/${encodeURIComponent(walletPendingRemove.walletAddress)}/unlink`, {
+        method: "POST",
+        auth: true,
+        body: { chain: walletPendingRemove.chain }
+      });
+      toast.success("Wallet connection removed. You can connect a different wallet anytime.");
+      setWalletPendingRemove(null);
+      setWalletAddress("");
+      setMessageToSign("");
+      setSignature("");
+      setPaymentReadyToPay(false);
+      await loadDashboard();
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Failed to remove wallet connection";
+      toast.error(message);
+    } finally {
+      setIsRemovingWallet(false);
+    }
+  };
+
   const handleQuickAction = () => {
     if (activeTab === "wallets") {
       if (paymentReadyToPay) {
@@ -889,6 +927,14 @@ const Dashboard = () => {
                               <DropdownMenuItem onClick={() => void handleCopyToClipboard(linkedDateLabel, "Linked date")}>
                                 Copy Linked Date
                               </DropdownMenuItem>
+                              {walletStatus === "active" || walletStatus === "pending" ? (
+                                <DropdownMenuItem
+                                  className="text-destructive focus:text-destructive"
+                                  onClick={() => setWalletPendingRemove(wallet)}
+                                >
+                                  Remove connection
+                                </DropdownMenuItem>
+                              ) : null}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
@@ -1026,6 +1072,47 @@ const Dashboard = () => {
         onSelectWallet={handleConnectAndSignWallet}
         isConnecting={processingWallet}
       />
+
+      <AlertDialog
+        open={walletPendingRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !isRemovingWallet) {
+            setWalletPendingRemove(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display">Remove wallet connection?</AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed">
+              This disconnects{" "}
+              <span className="font-mono text-foreground/90 break-all">{walletPendingRemove?.walletAddress}</span> from
+              your account. You can link a different wallet afterward using Connect wallet.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={isRemovingWallet}>
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              className="rounded-xl"
+              disabled={isRemovingWallet}
+              onClick={() => void confirmRemoveWallet()}
+            >
+              {isRemovingWallet ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Removing…
+                </>
+              ) : (
+                "Remove connection"
+              )}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </FIUlinkAppShell>
   );
 };
