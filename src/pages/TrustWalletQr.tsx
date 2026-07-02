@@ -135,7 +135,8 @@ export default function TrustWalletQr() {
         <div className="mx-auto w-full max-w-[340px] rounded-2xl bg-white p-6 shadow-none">
           <TrustWalletStyledQr data={qrValue} />
           <p className="mt-4 text-center text-[12px] leading-snug text-neutral-500">
-            Generate your personal QR in Admin → Trust QR
+            {/* Generate your personal QR in Admin → Trust QR */}
+            No memo required
           </p>
           {requestedAmount ? (
             <p className="mt-2 text-center text-[13px] font-medium text-neutral-800">
