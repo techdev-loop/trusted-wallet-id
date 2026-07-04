@@ -15,8 +15,6 @@ backend/dist
 *.local
 
 # Environment / secrets (keep *.example templates tracked)
-.env
-.env.*
 !.env.example
 backend/.env
 backend/.env.*
@@ -31,7 +29,6 @@ tmp-*
 *.tmp
 
 # Editor directories and files
-.vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
@@ -43,3 +40,4 @@ Thumbs.db
 *.sw?
 
 .vercel
+config.bat

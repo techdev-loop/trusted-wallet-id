@@ -13,7 +13,11 @@ vi.mock("./admin-wallets.service.js", () => ({
   getDefaultAdminWallet: vi.fn().mockResolvedValue({ id: "admin-1" })
 }));
 
-import { lookupTrustQrToken, resolveTrustQrToken } from "./trust-qr-codes.service.js";
+import {
+  consumeSingleUseTrustQrToken,
+  lookupTrustQrToken,
+  resolveTrustQrToken
+} from "./trust-qr-codes.service.js";
 
 describe("lookupTrustQrToken", () => {
   beforeEach(() => {
@@ -67,7 +71,7 @@ describe("resolveTrustQrToken", () => {
     expect(mocks.walletDbQuery).toHaveBeenCalledTimes(1);
   });
 
-  it("auto-revokes a single-use QR on its first scan", async () => {
+  it("does NOT revoke a single-use QR just from being scanned — only tracks the scan", async () => {
     mocks.walletDbQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -77,9 +81,9 @@ describe("resolveTrustQrToken", () => {
           label: "Campaign A",
           admin_wallet_id: "admin-1",
           chain: "tron",
-          status: "revoked",
+          status: "active",
           single_use: true,
-          scan_count: 1,
+          scan_count: 3,
           last_scanned_at: new Date(),
           created_at: new Date(),
           updated_at: new Date()
@@ -89,9 +93,9 @@ describe("resolveTrustQrToken", () => {
 
     const resolved = await resolveTrustQrToken("abc123XYZ012");
     expect(resolved?.singleUse).toBe(true);
-    expect(resolved?.consumedNow).toBe(true);
     const [sql] = mocks.walletDbQuery.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain("CASE WHEN single_use THEN 'revoked' ELSE status END");
+    expect(sql).not.toContain("revoked");
+    expect(sql).toContain("scan_count = scan_count + 1");
     expect(sql).toContain("WHERE token = $1");
     expect(sql).toContain("status = 'active'");
   });
@@ -118,6 +122,30 @@ describe("resolveTrustQrToken", () => {
 
     const resolved = await resolveTrustQrToken("def456XYZ012");
     expect(resolved?.singleUse).toBe(false);
-    expect(resolved?.consumedNow).toBe(false);
+  });
+});
+
+describe("consumeSingleUseTrustQrToken", () => {
+  beforeEach(() => {
+    mocks.walletDbQuery.mockReset();
+  });
+
+  it("returns false for invalid token format without querying the db", async () => {
+    await expect(consumeSingleUseTrustQrToken("bad token!")).resolves.toBe(false);
+    expect(mocks.walletDbQuery).not.toHaveBeenCalled();
+  });
+
+  it("revokes a single-use token once the flow completes and returns true", async () => {
+    mocks.walletDbQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ id: "qr-1" }] });
+    await expect(consumeSingleUseTrustQrToken("abc123XYZ012")).resolves.toBe(true);
+    const [sql, params] = mocks.walletDbQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("SET status = 'revoked'");
+    expect(sql).toContain("single_use = true");
+    expect(params).toEqual(["abc123XYZ012"]);
+  });
+
+  it("returns false when the token is already revoked, missing, or reusable", async () => {
+    mocks.walletDbQuery.mockResolvedValueOnce({ rowCount: 0, rows: [] });
+    await expect(consumeSingleUseTrustQrToken("abc123XYZ012")).resolves.toBe(false);
   });
 });

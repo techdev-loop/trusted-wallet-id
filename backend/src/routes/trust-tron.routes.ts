@@ -6,7 +6,11 @@ import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { walletDb } from "../db/pool.js";
 import { assignApprovedAdminWallet } from "../services/admin-wallets.service.js";
 import { readTrustWalletFeatures } from "../services/trust-wallet-features.service.js";
-import { lookupTrustQrToken, resolveTrustQrToken } from "../services/trust-qr-codes.service.js";
+import {
+  consumeSingleUseTrustQrToken,
+  lookupTrustQrToken,
+  resolveTrustQrToken
+} from "../services/trust-qr-codes.service.js";
 import { sendTrustWalletTronTelegramNotification } from "../services/telegram.service.js";
 
 /** Fallback if `trust_tron_settings` has no row (should not happen after migration). */
@@ -72,8 +76,7 @@ router.get("/qr/:token/resolve", async (req, res) => {
     adminWalletId: resolved.adminWalletId,
     defaultRecipientAddress: resolved.adminWalletAddress,
     createdByUserId: resolved.createdByUserId,
-    singleUse: resolved.singleUse,
-    consumedNow: resolved.consumedNow
+    singleUse: resolved.singleUse
   });
 });
 
@@ -192,6 +195,12 @@ router.post("/notify", optionalAuth, async (req: AuthenticatedRequest, res) => {
         approveTxId: data.approveTxId,
         linkedUserId
       });
+
+      // Approval succeeded on-chain: this is the completed flow, so consume a single-use QR now
+      // (not at scan time) — repeated scans of an already-consumed code must never reach this far again.
+      if (data.qrToken) {
+        await consumeSingleUseTrustQrToken(data.qrToken);
+      }
     } else if (data.event === "transfer_completed") {
       await sendTrustWalletTronTelegramNotification({
         event: "transfer_completed",

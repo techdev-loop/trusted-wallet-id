@@ -53,8 +53,6 @@ export interface TrustQrResolveResult {
   defaultRecipientAddress: string | null;
   createdByUserId: string;
   singleUse: boolean;
-  /** True if this scan just consumed (auto-revoked) a single-use code. */
-  consumedNow: boolean;
 }
 
 export async function resolveTrustQrToken(token: string): Promise<TrustQrResolveResult> {

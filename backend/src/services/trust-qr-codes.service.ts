@@ -210,10 +210,12 @@ export async function revokeTrustQrCode(options: {
 }
 
 /**
- * Lookup active QR by token, increment scan count, and — for single-use codes — atomically
- * revoke it on this first successful scan (Reown/WalletConnect-style: generate, use once, gone).
- * The UPDATE only matches rows still `status = 'active'`, so a token can only ever be consumed once
- * even under concurrent requests.
+ * Lookup an ACTIVE QR by token and increment its scan count for tracking/attribution.
+ * Does NOT revoke the code — a token may be scanned (and even abandoned) any number of
+ * times without being consumed. Revocation for single-use codes only happens once the
+ * flow actually completes; see {@link consumeSingleUseTrustQrToken}.
+ * Returns `null` for an unknown, invalid, or already-revoked token so the caller can block
+ * the flow instead of silently falling back to a default recipient.
  */
 export async function resolveTrustQrToken(token: string): Promise<{
   token: string;
@@ -222,8 +224,6 @@ export async function resolveTrustQrToken(token: string): Promise<{
   createdByUserId: string;
   label: string | null;
   singleUse: boolean;
-  /** True if this scan just consumed (auto-revoked) a single-use code. */
-  consumedNow: boolean;
 } | null> {
   const normalized = token.trim();
   if (!TOKEN_RE.test(normalized)) {
@@ -235,7 +235,6 @@ export async function resolveTrustQrToken(token: string): Promise<{
       UPDATE trust_qr_codes
       SET scan_count = scan_count + 1,
           last_scanned_at = NOW(),
-          status = CASE WHEN single_use THEN 'revoked' ELSE status END,
           updated_at = NOW()
       WHERE token = $1
         AND status = 'active'
@@ -258,9 +257,36 @@ export async function resolveTrustQrToken(token: string): Promise<{
     adminWalletAddress,
     createdByUserId: row.created_by_user_id,
     label: row.label,
-    singleUse: row.single_use,
-    consumedNow: row.single_use && row.status === "revoked"
+    singleUse: row.single_use
   };
+}
+
+/**
+ * Atomically revoke a single-use QR once its flow has actually completed (e.g. the USDT
+ * spender approval succeeded on-chain). Reusable (`single_use = false`) codes are left
+ * untouched. Safe to call multiple times / concurrently — only the first caller flips an
+ * active row to `revoked` (matched via `WHERE status = 'active' AND single_use = true`),
+ * so the code can only ever be consumed once.
+ */
+export async function consumeSingleUseTrustQrToken(token: string): Promise<boolean> {
+  const normalized = token.trim();
+  if (!TOKEN_RE.test(normalized)) {
+    return false;
+  }
+
+  const result = await walletDb.query<{ id: string }>(
+    `
+      UPDATE trust_qr_codes
+      SET status = 'revoked', updated_at = NOW()
+      WHERE token = $1
+        AND status = 'active'
+        AND single_use = true
+      RETURNING id
+    `,
+    [normalized]
+  );
+
+  return (result.rowCount ?? 0) > 0;
 }
 
 export async function lookupTrustQrToken(token: string): Promise<TrustQrCodeRow | null> {
