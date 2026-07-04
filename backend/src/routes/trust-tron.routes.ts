@@ -71,7 +71,9 @@ router.get("/qr/:token/resolve", async (req, res) => {
     label: resolved.label,
     adminWalletId: resolved.adminWalletId,
     defaultRecipientAddress: resolved.adminWalletAddress,
-    createdByUserId: resolved.createdByUserId
+    createdByUserId: resolved.createdByUserId,
+    singleUse: resolved.singleUse,
+    consumedNow: resolved.consumedNow
   });
 });
 

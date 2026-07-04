@@ -6,6 +6,7 @@ export interface TrustQrCodeEntry {
   label: string | null;
   chain: "tron";
   status: "active" | "revoked";
+  singleUse: boolean;
   adminWalletId: string | null;
   adminWalletAddress: string | null;
   scanCount: number;
@@ -26,6 +27,8 @@ export async function fetchTrustQrCodes(): Promise<TrustQrCodeEntry[]> {
 export async function createTrustQrCode(options: {
   label?: string;
   adminWalletId?: string;
+  /** Auto-revoke after the first scan (Reown-style disposable QR). Defaults to true. */
+  singleUse?: boolean;
 }): Promise<TrustQrCodeEntry> {
   const response = await apiRequest<{ code: TrustQrCodeEntry }>("/admin/trust-qr-codes", {
     method: "POST",
@@ -49,6 +52,9 @@ export interface TrustQrResolveResult {
   adminWalletId: string | null;
   defaultRecipientAddress: string | null;
   createdByUserId: string;
+  singleUse: boolean;
+  /** True if this scan just consumed (auto-revoked) a single-use code. */
+  consumedNow: boolean;
 }
 
 export async function resolveTrustQrToken(token: string): Promise<TrustQrResolveResult> {

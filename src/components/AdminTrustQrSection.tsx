@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
 import { ApiError } from "@/lib/api";
@@ -29,6 +30,7 @@ export function AdminTrustQrSection({
   const [isSaving, setIsSaving] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
   const [adminWalletDraft, setAdminWalletDraft] = useState<string>("default");
+  const [singleUseDraft, setSingleUseDraft] = useState(true);
   const [previewId, setPreviewId] = useState<string | null>(null);
 
   const loadCodes = useCallback(async () => {
@@ -59,9 +61,14 @@ export function AdminTrustQrSection({
       setIsSaving(true);
       const code = await createTrustQrCode({
         label: labelDraft.trim() || undefined,
-        adminWalletId: adminWalletDraft === "default" ? undefined : adminWalletDraft
+        adminWalletId: adminWalletDraft === "default" ? undefined : adminWalletDraft,
+        singleUse: singleUseDraft
       });
-      toast.success("New QR code generated.");
+      toast.success(
+        singleUseDraft
+          ? "New one-time QR generated. It auto-revokes after the first scan."
+          : "New reusable QR generated."
+      );
       setLabelDraft("");
       setPreviewId(code.id);
       await loadCodes();
@@ -135,6 +142,22 @@ export function AdminTrustQrSection({
                 </SelectContent>
               </Select>
             </div>
+            <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 px-4 py-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="trust-qr-single-use" className="text-sm font-medium">
+                  One-time use
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Like Reown/WalletConnect pairing codes: this QR auto-revokes itself right after the first scan.
+                  Turn off to keep it reusable until you revoke it manually.
+                </p>
+              </div>
+              <Switch
+                id="trust-qr-single-use"
+                checked={singleUseDraft}
+                onCheckedChange={setSingleUseDraft}
+              />
+            </div>
             <div className="sm:col-span-2">
               <Button
                 type="button"
@@ -175,6 +198,11 @@ export function AdminTrustQrSection({
                   ? ` · Last ${new Date(previewCode.lastScannedAt).toLocaleString()}`
                   : ""}
               </p>
+              {previewCode.singleUse ? (
+                <p className="text-amber-600 dark:text-amber-400">
+                  One-time use — this QR will auto-revoke the moment it is scanned.
+                </p>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
@@ -187,6 +215,23 @@ export function AdminTrustQrSection({
             </div>
           </div>
         ) : null}
+
+        <div className="flex items-center justify-between">
+          <p className="text-xs text-muted-foreground">
+            {activeCodes.length} active QR{activeCodes.length === 1 ? "" : "s"}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 rounded-lg gap-1.5 text-xs"
+            disabled={isLoading}
+            onClick={() => void loadCodes()}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
 
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -208,6 +253,12 @@ export function AdminTrustQrSection({
                       <p className="text-sm font-medium">{code.label || "Untitled QR"}</p>
                       <Badge variant="secondary" className="rounded-md text-[10px]">
                         {code.scanCount} scan{code.scanCount === 1 ? "" : "s"}
+                      </Badge>
+                      <Badge
+                        variant={code.singleUse ? "outline" : "secondary"}
+                        className={`rounded-md text-[10px] ${code.singleUse ? "border-amber-500/60 text-amber-600 dark:text-amber-400" : ""}`}
+                      >
+                        {code.singleUse ? "One-time" : "Reusable"}
                       </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground font-mono break-all mt-1">{code.relayPath}</p>

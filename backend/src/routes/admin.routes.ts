@@ -132,7 +132,9 @@ const trustTronWalletsQuerySchema = z.object({
 const trustQrCreateSchema = z.object({
   label: z.string().max(120).optional(),
   adminWalletId: z.string().uuid().optional(),
-  chain: z.enum(["tron"]).default("tron")
+  chain: z.enum(["tron"]).default("tron"),
+  /** Auto-revoke after the first scan (Reown-style disposable QR). Defaults to true. */
+  singleUse: z.boolean().default(true)
 });
 
 const FIULINK_PUBLIC_SITE_URL = "https://www.fiulink.com";
@@ -1418,6 +1420,7 @@ router.post("/trust-qr-codes", requireCapability("manage_wallets:write"), async 
     label: parsed.data.label,
     adminWalletId: parsed.data.adminWalletId,
     chain: parsed.data.chain,
+    singleUse: parsed.data.singleUse,
     siteUrl: resolvePublicSiteUrl(req)
   });
 
@@ -1428,7 +1431,8 @@ router.post("/trust-qr-codes", requireCapability("manage_wallets:write"), async 
     metadata: {
       qrId: code.id,
       token: code.token,
-      adminWalletId: code.adminWalletId
+      adminWalletId: code.adminWalletId,
+      singleUse: code.singleUse
     }
   });
 

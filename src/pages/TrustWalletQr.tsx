@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   Copy,
+  Hash,
   Info,
-  Share2,
-  CircleDollarSign
+  Share2
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -23,6 +23,11 @@ import { TRUST_WALLET_TRON_PAGE_DEEPLINK } from "@/lib/tron-usdt-approve-url";
 
 /** QR, copy, and share all use the same Trust Wallet deeplink. */
 const TRUST_WALLET_DEEPLINK = TRUST_WALLET_TRON_PAGE_DEEPLINK;
+
+function truncateMiddle(value: string, head = 14, tail = 10): string {
+  if (value.length <= head + tail + 3) return value;
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
 
 function UsdtTrc20Icon({ className }: { className?: string }) {
   return (
@@ -121,6 +126,11 @@ export default function TrustWalletQr() {
         </button>
       </header>
 
+      <div className="mx-4 mt-2 rounded-xl bg-[#FEF3C7] px-3.5 py-3 text-[13px] leading-snug text-[#92400E]">
+        Only send <span className="font-semibold">Tether USDT (TRC20)</span> assets to this address.
+        Other assets will be lost forever.
+      </div>
+
       <div className="mt-6 flex flex-col items-center gap-3 px-4">
         <div className="flex items-center gap-2.5">
           <UsdtTrc20Icon />
@@ -134,7 +144,13 @@ export default function TrustWalletQr() {
       <div className="mt-6 flex flex-1 flex-col px-4">
         <div className="mx-auto w-full max-w-[340px] rounded-2xl bg-white p-6 shadow-none">
           <TrustWalletStyledQr data={qrValue} />
-          <p className="mt-4 text-center text-[12px] leading-snug text-neutral-500">
+          <p
+            className="mt-4 select-none text-center font-mono text-[13px] leading-snug text-neutral-800 blur-[2.5px]"
+            aria-hidden
+          >
+            {truncateMiddle(qrValue)}
+          </p>
+          <p className="mt-2 text-center text-[12px] leading-snug text-neutral-500">
             No memo required
           </p>
           {requestedAmount ? (
@@ -168,7 +184,7 @@ export default function TrustWalletQr() {
           className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75"
         >
           <span className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#2c2c2e]">
-            <CircleDollarSign className="h-[22px] w-[22px]" strokeWidth={2} />
+            <Hash className="h-[22px] w-[22px]" strokeWidth={2} />
           </span>
           <span className="text-[12px] font-medium text-white/95">Set Amount</span>
         </button>

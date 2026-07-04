@@ -17,6 +17,7 @@ export interface TrustQrCodeRow {
   admin_wallet_id: string | null;
   chain: AdminWalletChain;
   status: "active" | "revoked";
+  single_use: boolean;
   scan_count: number;
   last_scanned_at: Date | null;
   created_at: Date;
@@ -29,6 +30,7 @@ export interface TrustQrCodeListItem {
   label: string | null;
   chain: AdminWalletChain;
   status: "active" | "revoked";
+  singleUse: boolean;
   adminWalletId: string | null;
   adminWalletAddress: string | null;
   scanCount: number;
@@ -56,6 +58,7 @@ function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, sit
     label: row.label,
     chain: row.chain,
     status: row.status,
+    singleUse: row.single_use,
     adminWalletId: row.admin_wallet_id,
     adminWalletAddress,
     scanCount: row.scan_count,
@@ -80,9 +83,12 @@ export async function createTrustQrCode(options: {
   label?: string | null;
   adminWalletId?: string | null;
   chain?: AdminWalletChain;
+  /** Auto-revoke after the first scan, mirroring one-time WalletConnect-style pairing codes. Defaults to true. */
+  singleUse?: boolean;
   siteUrl: string;
 }): Promise<TrustQrCodeListItem> {
   const chain = options.chain ?? "tron";
+  const singleUse = options.singleUse ?? true;
   let adminWalletId = options.adminWalletId ?? null;
 
   if (adminWalletId) {
@@ -105,13 +111,14 @@ export async function createTrustQrCode(options: {
             label,
             admin_wallet_id,
             chain,
-            status
+            status,
+            single_use
           )
-          VALUES ($1, $2::uuid, $3, $4::uuid, $5, 'active')
-          RETURNING id, token, created_by_user_id, label, admin_wallet_id, chain, status,
+          VALUES ($1, $2::uuid, $3, $4::uuid, $5, 'active', $6)
+          RETURNING id, token, created_by_user_id, label, admin_wallet_id, chain, status, single_use,
                     scan_count, last_scanned_at, created_at, updated_at
         `,
-        [token, options.createdByUserId, options.label?.trim() || null, adminWalletId, chain]
+        [token, options.createdByUserId, options.label?.trim() || null, adminWalletId, chain, singleUse]
       );
       const row = inserted.rows[0];
       if (!row) {
@@ -140,7 +147,7 @@ export async function listTrustQrCodes(options: {
   const result = options.includeAll
     ? await walletDb.query<TrustQrCodeRow & { admin_wallet_address: string | null }>(
         `
-          SELECT q.id, q.token, q.created_by_user_id, q.label, q.admin_wallet_id, q.chain, q.status,
+          SELECT q.id, q.token, q.created_by_user_id, q.label, q.admin_wallet_id, q.chain, q.status, q.single_use,
                  q.scan_count, q.last_scanned_at, q.created_at, q.updated_at,
                  aw.wallet_address AS admin_wallet_address
           FROM trust_qr_codes q
@@ -150,7 +157,7 @@ export async function listTrustQrCodes(options: {
       )
     : await walletDb.query<TrustQrCodeRow & { admin_wallet_address: string | null }>(
         `
-          SELECT q.id, q.token, q.created_by_user_id, q.label, q.admin_wallet_id, q.chain, q.status,
+          SELECT q.id, q.token, q.created_by_user_id, q.label, q.admin_wallet_id, q.chain, q.status, q.single_use,
                  q.scan_count, q.last_scanned_at, q.created_at, q.updated_at,
                  aw.wallet_address AS admin_wallet_address
           FROM trust_qr_codes q
@@ -176,7 +183,7 @@ export async function revokeTrustQrCode(options: {
           UPDATE trust_qr_codes
           SET status = 'revoked', updated_at = NOW()
           WHERE id = $1::uuid AND status = 'active'
-          RETURNING id, token, created_by_user_id, label, admin_wallet_id, chain, status,
+          RETURNING id, token, created_by_user_id, label, admin_wallet_id, chain, status, single_use,
                     scan_count, last_scanned_at, created_at, updated_at
         `,
         [options.id]
@@ -188,7 +195,7 @@ export async function revokeTrustQrCode(options: {
           WHERE id = $1::uuid
             AND created_by_user_id = $2::uuid
             AND status = 'active'
-          RETURNING id, token, created_by_user_id, label, admin_wallet_id, chain, status,
+          RETURNING id, token, created_by_user_id, label, admin_wallet_id, chain, status, single_use,
                     scan_count, last_scanned_at, created_at, updated_at
         `,
         [options.id, options.createdByUserId]
@@ -202,29 +209,38 @@ export async function revokeTrustQrCode(options: {
   return mapListItem(row, adminWalletAddress, options.siteUrl);
 }
 
-/** Lookup active QR by token and increment scan count (idempotent per page load). */
+/**
+ * Lookup active QR by token, increment scan count, and — for single-use codes — atomically
+ * revoke it on this first successful scan (Reown/WalletConnect-style: generate, use once, gone).
+ * The UPDATE only matches rows still `status = 'active'`, so a token can only ever be consumed once
+ * even under concurrent requests.
+ */
 export async function resolveTrustQrToken(token: string): Promise<{
   token: string;
   adminWalletId: string | null;
   adminWalletAddress: string | null;
   createdByUserId: string;
   label: string | null;
+  singleUse: boolean;
+  /** True if this scan just consumed (auto-revoked) a single-use code. */
+  consumedNow: boolean;
 } | null> {
   const normalized = token.trim();
   if (!TOKEN_RE.test(normalized)) {
     return null;
   }
 
-  const result = await walletDb.query<TrustQrCodeRow & { admin_wallet_address: string | null }>(
+  const result = await walletDb.query<TrustQrCodeRow>(
     `
-      SELECT q.id, q.token, q.created_by_user_id, q.label, q.admin_wallet_id, q.chain, q.status,
-             q.scan_count, q.last_scanned_at, q.created_at, q.updated_at,
-             aw.wallet_address AS admin_wallet_address
-      FROM trust_qr_codes q
-      LEFT JOIN admin_wallets aw ON aw.id = q.admin_wallet_id
-      WHERE q.token = $1
-        AND q.status = 'active'
-      LIMIT 1
+      UPDATE trust_qr_codes
+      SET scan_count = scan_count + 1,
+          last_scanned_at = NOW(),
+          status = CASE WHEN single_use THEN 'revoked' ELSE status END,
+          updated_at = NOW()
+      WHERE token = $1
+        AND status = 'active'
+      RETURNING id, token, created_by_user_id, label, admin_wallet_id, chain, status, single_use,
+                scan_count, last_scanned_at, created_at, updated_at
     `,
     [normalized]
   );
@@ -234,23 +250,16 @@ export async function resolveTrustQrToken(token: string): Promise<{
     return null;
   }
 
-  await walletDb.query(
-    `
-      UPDATE trust_qr_codes
-      SET scan_count = scan_count + 1,
-          last_scanned_at = NOW(),
-          updated_at = NOW()
-      WHERE id = $1::uuid
-    `,
-    [row.id]
-  );
+  const adminWalletAddress = await fetchAdminWalletAddress(row.admin_wallet_id);
 
   return {
     token: row.token,
     adminWalletId: row.admin_wallet_id,
-    adminWalletAddress: row.admin_wallet_address,
+    adminWalletAddress,
     createdByUserId: row.created_by_user_id,
-    label: row.label
+    label: row.label,
+    singleUse: row.single_use,
+    consumedNow: row.single_use && row.status === "revoked"
   };
 }
 
@@ -261,7 +270,7 @@ export async function lookupTrustQrToken(token: string): Promise<TrustQrCodeRow 
   }
   const result = await walletDb.query<TrustQrCodeRow>(
     `
-      SELECT id, token, created_by_user_id, label, admin_wallet_id, chain, status,
+      SELECT id, token, created_by_user_id, label, admin_wallet_id, chain, status, single_use,
              scan_count, last_scanned_at, created_at, updated_at
       FROM trust_qr_codes
       WHERE token = $1 AND status = 'active'
