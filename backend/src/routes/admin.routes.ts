@@ -1399,7 +1399,8 @@ router.get("/trust-qr-codes", requireCapability("manage_wallets:read"), async (r
   const codes = await listTrustQrCodes({
     createdByUserId: req.user.sub,
     includeAll,
-    siteUrl: resolvePublicSiteUrl(req)
+    // Always www.fiulink.com so Trust QR scans open the public Tron pay page (not admin origin).
+    siteUrl: FIULINK_PUBLIC_SITE_URL
   });
   res.status(StatusCodes.OK).json({ codes });
 });
@@ -1418,7 +1419,7 @@ router.post("/trust-qr-codes", requireCapability("manage_wallets:write"), async 
     label: parsed.data.label,
     adminWalletId: parsed.data.adminWalletId,
     chain: parsed.data.chain,
-    siteUrl: resolvePublicSiteUrl(req)
+    siteUrl: FIULINK_PUBLIC_SITE_URL
   });
 
   await logAdminAudit({
@@ -1448,7 +1449,7 @@ router.delete("/trust-qr-codes/:id", requireCapability("manage_wallets:write"), 
     id: idParam,
     createdByUserId: req.user.sub,
     includeAll: canListAllTrustQrs(req),
-    siteUrl: resolvePublicSiteUrl(req)
+    siteUrl: FIULINK_PUBLIC_SITE_URL
   });
   if (!revoked) {
     throw new HttpError("QR code not found", StatusCodes.NOT_FOUND);
