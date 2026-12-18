@@ -47,15 +47,21 @@ function generateToken(): string {
 }
 
 /**
- * Stored deeplink is the HTTPS Tron pay page (Discover paste / Camera).
- * Trust home scanner only accepts WalletConnect v2 `wc:` URIs — those are generated
- * live in the admin/pay UI (they expire), not stored here.
+ * Trust home-scanner QR: documented `open_url` with coin_id=60 (ETH).
+ * Destination is always the public Tron pay page (+ optional ?ref= token).
+ * Plain HTTPS is rejected ("This QR code isn't supported").
  */
+const TRUST_WALLET_OPEN_URL_COIN_ID = 60;
 const TRUST_QR_TRON_PAY_PATH = "/trustwallet/tron";
+
+function buildTrustOpenUrlDeeplink(tronPayUrl: string): string {
+  return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_OPEN_URL_COIN_ID}&url=${encodeURIComponent(tronPayUrl)}`;
+}
 
 function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, siteUrl: string): TrustQrCodeListItem {
   const relayPath = `/trustwallet/qr/relay/${row.token}`;
-  const deeplink = `${siteUrl.replace(/\/$/, "")}${TRUST_QR_TRON_PAY_PATH}?ref=${encodeURIComponent(row.token)}`;
+  const tronPayUrl = `${siteUrl.replace(/\/$/, "")}${TRUST_QR_TRON_PAY_PATH}?ref=${encodeURIComponent(row.token)}`;
+  const deeplink = buildTrustOpenUrlDeeplink(tronPayUrl);
   return {
     id: row.id,
     token: row.token,

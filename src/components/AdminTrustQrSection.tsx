@@ -105,10 +105,11 @@ export function AdminTrustQrSection({
       <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
         <CardTitle className="text-base font-display">Admin QR codes</CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          Generate a QR that opens{" "}
-          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span>.
-          The newest active code is published on{" "}
-          <span className="font-mono">/trustwallet/qr</span> (same image and link). Revoke anytime without
+          QR uses Trust&apos;s{" "}
+          <span className="font-mono">open_url?coin_id=60</span> format and opens{" "}
+          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span> inside
+          Trust. The newest active code is also shown on{" "}
+          <span className="font-mono">/trustwallet/qr</span>. Scan with Trust Wallet. Revoke anytime without
           redeploying.
         </CardDescription>
       </CardHeader>
