@@ -289,21 +289,8 @@ const TrustWalletTronPay = () => {
     }
   };
 
-  /**
-   * Start WalletConnect once on mount when not already inside Trust Discover
-   * (injected provider effect handles that path).
-   */
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const ua = navigator.userAgent || "";
-    const inTrust =
-      /trust/i.test(ua) ||
-      Boolean((window as any).trustwallet?.tronLink) ||
-      Boolean((window as any).trustwallet?.tron);
-    if (inTrust) return;
-    void handleConnectWallet();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once WC pairing for Trust scanner
-  }, []);
+  // Do not auto-start WalletConnect on mount — QR / Discover should land on this pay UI,
+  // then Trust injection (below) or a manual Connect tap links the wallet.
 
   useEffect(() => {
     if (typeof window === "undefined") return;

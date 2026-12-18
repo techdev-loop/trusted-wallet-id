@@ -79,8 +79,11 @@ export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIUL
   return buildTrustWalletTronPayUrl(token, siteUrl);
 }
 
-/** Public pay page URL (Discover / Camera). Home-scanner connect uses live WC pairing instead. */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletTronPayUrl();
+/**
+ * Public `/trustwallet/qr` payload — Trust `open_url` that opens the Tron pay page
+ * (`https://www.fiulink.com/trustwallet/tron`). Not a WalletConnect pairing URI.
+ */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletOpenUrlDeeplink(buildTrustWalletTronPayUrl());
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK`; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {

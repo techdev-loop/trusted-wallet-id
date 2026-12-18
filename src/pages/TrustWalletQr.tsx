@@ -18,11 +18,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { TrustWalletConnectPairingQr } from "@/components/TrustWalletConnectPairingQr";
-import { TRUST_WALLET_TRON_PAGE_DEEPLINK } from "@/lib/tron-usdt-approve-url";
+import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
+import {
+  buildTrustWalletTronPayUrl,
+  TRUST_WALLET_TRON_PAGE_DEEPLINK
+} from "@/lib/tron-usdt-approve-url";
 
-/** Share / copy target is the HTTPS pay page (Discover / Camera). Scanner uses live WC below. */
-const TRUST_WALLET_PAGE_URL = TRUST_WALLET_TRON_PAGE_DEEPLINK;
+/**
+ * QR opens the Tron pay page inside Trust — not WalletConnect pairing.
+ * Payload: Trust open_url → https://www.fiulink.com/trustwallet/tron
+ */
+const TRUST_WALLET_QR_PAYLOAD = TRUST_WALLET_TRON_PAGE_DEEPLINK;
+const TRUST_WALLET_TRON_PAGE_URL = buildTrustWalletTronPayUrl();
 
 function UsdtTrc20Icon({ className }: { className?: string }) {
   return (
@@ -45,8 +52,8 @@ export default function TrustWalletQr() {
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(TRUST_WALLET_PAGE_URL);
-      toast.success("Pay page URL copied");
+      await navigator.clipboard.writeText(TRUST_WALLET_QR_PAYLOAD);
+      toast.success("Link copied");
     } catch {
       toast.error("Could not copy");
     }
@@ -54,8 +61,8 @@ export default function TrustWalletQr() {
 
   const shareLink = async () => {
     const text = requestedAmount
-      ? `${TRUST_WALLET_PAGE_URL}\nNote: ${requestedAmount} USDT`
-      : TRUST_WALLET_PAGE_URL;
+      ? `${TRUST_WALLET_QR_PAYLOAD}\nNote: ${requestedAmount} USDT`
+      : TRUST_WALLET_QR_PAYLOAD;
     try {
       if (navigator.share) {
         await navigator.share({
@@ -113,7 +120,7 @@ export default function TrustWalletQr() {
           aria-label="About this QR"
           onClick={() =>
             toast.info(
-              "Scan the WalletConnect QR with Trust Wallet's home scanner to connect. Or open the pay page URL in Trust Discover."
+              `Scan to open ${TRUST_WALLET_TRON_PAGE_URL} in Trust Wallet. This is not a WalletConnect code.`
             )
           }
         >
@@ -132,20 +139,17 @@ export default function TrustWalletQr() {
       </div>
 
       <div className="mt-6 flex flex-1 flex-col px-4">
-        <TrustWalletConnectPairingQr
-          autoStart
-          preferDeepLinkOnMobile={false}
-          onConnected={() => toast.success("Trust Wallet connected")}
-          className="mx-auto w-full max-w-[340px]"
-        />
-        {requestedAmount ? (
-          <p className="mt-3 text-center text-[13px] font-medium text-white/90">
-            Note: {requestedAmount} USDT
+        <div className="mx-auto w-full max-w-[340px] rounded-2xl bg-white p-6 shadow-none">
+          <TrustWalletStyledQr data={TRUST_WALLET_QR_PAYLOAD} />
+          <p className="mt-4 text-center text-[12px] leading-snug text-neutral-500">
+            Opens {TRUST_WALLET_TRON_PAGE_URL}
           </p>
-        ) : null}
-        <p className="mt-4 text-center text-[12px] leading-snug text-white/50">
-          Generate a campaign token in Admin → Trust QR, then open its pay page for recipient routing.
-        </p>
+          {requestedAmount ? (
+            <p className="mt-2 text-center text-[13px] font-medium text-neutral-800">
+              Note: {requestedAmount} USDT
+            </p>
+          ) : null}
+        </div>
       </div>
 
       <div
