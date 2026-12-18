@@ -54,7 +54,7 @@ const WALLET_OPTIONS: WalletOption[] = [
     name: "Trust Wallet",
     icon: "🛡️",
     description:
-      "Mobile: Tap to open Trust and approve WalletConnect. Detection only appears inside Trust Discover — not in Chrome/Safari.",
+      "Mobile: Opens this page in Trust Discover, where the wallet can be detected and connected.",
     method: "injected",
     supportedChains: ["tron"],
     installUrl: "https://trustwallet.com/",
@@ -386,14 +386,14 @@ export function WalletSelectModal({
                         ) {
                           if (isMobile && !isDetected) {
                             if (wallet.id === "trust") {
-                              return "Tap to open Trust Wallet and approve. “Detected” only shows inside Trust Discover.";
+                              return "Tap to open this page in Trust Discover, then connect again if prompted.";
                             }
                             return `Mobile: Tap to open ${wallet.name}, or open this page in its in-app browser`;
                           }
                         }
                         if (wallet.id === "walletconnect" && selectedChain === "tron") {
                           return isMobile
-                            ? "Mobile: Opens Trust Wallet to approve WalletConnect, then return here"
+                            ? "Mobile: Opens Trust Discover with this page so Tron can connect"
                             : "Desktop: Scan WalletConnect QR with your wallet app";
                         }
                         // Show mobile-specific instructions for Phantom

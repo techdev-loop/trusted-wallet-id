@@ -46,7 +46,10 @@ interface TronWalletContextType {
 const TronWalletContext = createContext<TronWalletContextType | null>(null);
 
 // Available adapters
-function createTronWalletConnectAdapter(network: string = 'Mainnet'): TronWalletAdapter {
+function createTronWalletConnectAdapter(
+  /** Prefer explicit Tron mainnet chain id — "Mainnet" alias can trip WC namespace parsing. */
+  network: string = '0x2b6653dc'
+): TronWalletAdapter {
   const rawProjectId = (import.meta as { env?: Record<string, string | undefined> }).env
     ?.VITE_WALLETCONNECT_PROJECT_ID;
   const projectId = rawProjectId?.trim();
@@ -58,13 +61,13 @@ function createTronWalletConnectAdapter(network: string = 'Mainnet'): TronWallet
   // Use the full current URL for return-redirect so the wallet bounces the user
   // back to the exact page (e.g. /admin) instead of just the site root.
   const returnUrl = typeof window !== 'undefined' ? window.location.href : appUrl;
-  const isMobile =
-    typeof navigator !== 'undefined' &&
-    /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
   return new WalletConnectAdapter({
     network,
-    // Desktop keeps QR modal, mobile opens wallet app via universal/deep link.
-    enableMobileDeepLink: isMobile,
+    // Never let the Tron WC adapter spawn a second Reown AppKit on mobile —
+    // this app already has an EVM AppKit; a second createAppKit corrupts
+    // ChainController and throws "Cannot read properties of undefined (reading 'chains')".
+    // Mobile pairing must go through `onUri` (deep link) instead.
+    enableMobileDeepLink: false,
     options: {
       projectId,
       metadata: {
@@ -117,7 +120,7 @@ const adapters: Record<Exclude<TronAdapterType, 'auto'>, () => TronWalletAdapter
       openUrlWhenWalletNotFound: false,
       checkTimeout: 20_000,
     } as ConstructorParameters<typeof TrustAdapter>[0]),
-  walletconnect: () => createTronWalletConnectAdapter('Mainnet'),
+  walletconnect: () => createTronWalletConnectAdapter('0x2b6653dc'),
 };
 
 const AUTO_ADAPTER_PRIORITY: Exclude<TronAdapterType, 'auto' | 'walletconnect'>[] = [
@@ -506,7 +509,25 @@ async function connectWalletConnectWithOptionalOnUri(
   }
 
   const win = window as any;
-  const onUri = win.__tronWalletConnectOnUri as ((uri: string) => void) | undefined;
+  const configuredOnUri = win.__tronWalletConnectOnUri as ((uri: string) => void) | undefined;
+  const isMobile =
+    typeof navigator !== 'undefined' &&
+    /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
+
+  // On mobile, always pass onUri so @tronweb3/walletconnect-tron uses connectWithUri
+  // and never calls createAppKit (conflicts with the EVM AppKit → `.chains` crash).
+  const onUri: ((uri: string) => void) | undefined = configuredOnUri
+    ? configuredOnUri
+    : isMobile
+      ? (uri: string) => {
+          const encoded = encodeURIComponent(uri);
+          try {
+            window.location.assign(`https://link.trustwallet.com/wc?uri=${encoded}`);
+          } catch {
+            /* ignore */
+          }
+        }
+      : undefined;
 
   // Deep-link flows leave the page for the wallet app — give the user time to
   // approve, and don't count time while this tab is backgrounded.
@@ -660,7 +681,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
         if (hasPersistedWalletConnectSession()) {
           addTronDebug('autoConnect:wc-restore:detected');
           try {
-            const wcAdapter = createTronWalletConnectAdapter('Mainnet');
+            const wcAdapter = createTronWalletConnectAdapter('0x2b6653dc');
             // Allow the adapter's SignClient to hydrate cached sessions from
             // storage. We deliberately do NOT call connect() here because that
             // would trigger a fresh pairing UI if no session is restorable.
@@ -889,11 +910,11 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
           adapterError instanceof Error ? adapterError.message.toLowerCase() : String(adapterError).toLowerCase();
 
         if (adapterType === 'walletconnect' && adapterErrorMessage.includes('chains')) {
-          // Retry once with explicit chain-id network format.
+          // Retry once via onUri path (never AppKit) with explicit chain id.
           try {
             addTronDebug('connect:adapter:walletconnect-retry-chainid:start');
             const wcRetryAdapter = createTronWalletConnectAdapter('0x2b6653dc');
-            const retryAddress = await connectAdapterWithTimeout(wcRetryAdapter, 20000);
+            const retryAddress = await connectWalletConnectWithOptionalOnUri(wcRetryAdapter, 180_000);
             if (retryAddress) {
               addTronDebug('connect:adapter:walletconnect-retry-chainid:success');
               setAdapter(wcRetryAdapter);
@@ -904,6 +925,9 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
           } catch {
             addTronDebug('connect:adapter:walletconnect-retry-chainid:fail');
           }
+          throw new Error(
+            'WalletConnect failed to start. On mobile, tap Trust Wallet to open this page in Trust Discover instead.'
+          );
         }
 
         // Some wallets expose a generic Tron provider while a specific adapter cannot bind.

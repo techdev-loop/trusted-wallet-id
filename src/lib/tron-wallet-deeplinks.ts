@@ -185,19 +185,9 @@ const TRON_WALLET_INJECTION_KEYS: Record<TronWalletId, (win: WindowWithTronProvi
  * accept a WC v2 pairing URI via deep-link.
  */
 const TRON_WALLET_WC_DEEPLINKS: Partial<Record<TronWalletId, (encodedUri: string) => string>> = {
-  // Android Intent + package targets the installed Trust app; iOS uses the universal link.
-  trust: (u) => {
-    const https = `https://link.trustwallet.com/wc?uri=${u}`;
-    if (isAndroid()) {
-      return buildAndroidIntent(
-        "trust",
-        `wc?uri=${u}`,
-        https,
-        "com.wallet.crypto.trustapp"
-      );
-    }
-    return https;
-  },
+  // SafePal still uses WC pairing deep-links. Trust uses Discover open_url (below) —
+  // WC + Reown AppKit crashes on this app ("reading 'chains'") when a second AppKit
+  // is created alongside the EVM modal.
   safepal: (u) => `https://link.safepal.io/wc?uri=${u}`,
 };
 
@@ -220,6 +210,22 @@ const TRON_WALLET_WC_DEEPLINKS: Partial<Record<TronWalletId, (encodedUri: string
  *     universal: `https://web3.okx.com/download?deeplink=<encoded okx:// URL>`
  */
 const TRON_WALLET_DAPP_BROWSER_DEEPLINKS: Partial<Record<TronWalletId, (currentUrl: string) => string>> = {
+  /**
+   * Trust Discover via official open_url universal link.
+   * @see https://developer.trustwallet.com/developer/develop-for-trust/deeplinking
+   */
+  trust: (currentUrl) => {
+    const https = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(currentUrl)}`;
+    if (isAndroid()) {
+      return buildAndroidIntent(
+        "trust",
+        `open_url?coin_id=60&url=${encodeURIComponent(currentUrl)}`,
+        https,
+        "com.wallet.crypto.trustapp"
+      );
+    }
+    return https;
+  },
   tronlink: (currentUrl) => {
     // RAW JSON, then URL-encoded once. Per official docs the value is
     // URL-encoded JSON — NOT base64-encoded. Earlier versions of this code
@@ -471,7 +477,8 @@ export function openTronWalletDappBrowser(walletId: TronWalletId): boolean {
  *    for Tron is unreliable; their dApp-browser path is the canonical one).
  *  - **wc-redirect** → caller installs the WalletConnect onUri redirect via
  *    `installTronWalletConnectRedirect(walletId)` then awaits
- *    `tronWallet.connect("walletconnect")`. Used for Trust and SafePal.
+ *    `tronWallet.connect("walletconnect")`. Used for SafePal.
+ *  - Trust uses **dapp-browser-open** (`open_url` → Discover) — not WC.
  *  - **direct** → caller awaits `tronWallet.connect(adapterType)`. Used
  *    when on desktop, when the wallet is already injected (we're inside its
  *    dApp browser), or when the wallet ID has no special deep-link.
@@ -492,11 +499,12 @@ export function resolveTronConnectStrategy(
 
   /**
    * Generic "WalletConnect" picker entry has id `walletconnect`, which is not a
-   * TronWalletId. On mobile that used to fall through to AppKit modal (broken /
-   * unscannable on the same phone). Route it through Trust's WC deep link instead.
+   * TronWalletId. On mobile, open Trust Discover with this page (injected Tron)
+   * instead of WalletConnect AppKit — dual AppKit init crashes with
+   * "Cannot read properties of undefined (reading 'chains')".
    */
   if (walletId === "walletconnect") {
-    return { mode: "wc-redirect", walletId: "trust", adapterType: "walletconnect" };
+    return { mode: "dapp-browser-open", walletId: "trust", adapterType: "auto" };
   }
 
   if (!isKnownTronWalletId(walletId)) return fallback;
