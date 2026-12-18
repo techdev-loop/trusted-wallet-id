@@ -46,7 +46,8 @@ export function TronWalletConnectPairingOverlay() {
         </Button>
         <h2 className="pr-8 text-lg font-semibold">WalletConnect</h2>
         <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-          Scan with Trust Wallet&apos;s home QR scanner (WalletConnect v2), then return here.
+          Mobile: approve in Trust, then return to this browser tab. Desktop: scan with Trust&apos;s
+          home QR scanner (WalletConnect v2).
         </p>
         <div className="mt-4 flex justify-center rounded-2xl bg-white p-3">
           {uri ? (

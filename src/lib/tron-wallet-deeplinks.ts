@@ -185,20 +185,9 @@ const TRON_WALLET_INJECTION_KEYS: Record<TronWalletId, (win: WindowWithTronProvi
  * accept a WC v2 pairing URI via deep-link.
  */
 const TRON_WALLET_WC_DEEPLINKS: Partial<Record<TronWalletId, (encodedUri: string) => string>> = {
-  // Used when the picker explicitly chooses WalletConnect (or SafePal WC).
-  // Trust's dedicated button still prefers Discover open_url (dapp-browser below).
-  trust: (u) => {
-    const https = `https://link.trustwallet.com/wc?uri=${u}`;
-    if (isAndroid()) {
-      return buildAndroidIntent(
-        "trust",
-        `wc?uri=${u}`,
-        https,
-        "com.wallet.crypto.trustapp"
-      );
-    }
-    return https;
-  },
+  // Prefer HTTPS universal links on Android too — Intent URLs often mangle
+  // already-encoded `wc:` payloads and Trust never receives the pairing URI.
+  trust: (u) => `https://link.trustwallet.com/wc?uri=${u}`,
   safepal: (u) => `https://link.safepal.io/wc?uri=${u}`,
 };
 
@@ -221,22 +210,8 @@ const TRON_WALLET_WC_DEEPLINKS: Partial<Record<TronWalletId, (encodedUri: string
  *     universal: `https://web3.okx.com/download?deeplink=<encoded okx:// URL>`
  */
 const TRON_WALLET_DAPP_BROWSER_DEEPLINKS: Partial<Record<TronWalletId, (currentUrl: string) => string>> = {
-  /**
-   * Trust Discover via official open_url universal link.
-   * @see https://developer.trustwallet.com/developer/develop-for-trust/deeplinking
-   */
-  trust: (currentUrl) => {
-    const https = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(currentUrl)}`;
-    if (isAndroid()) {
-      return buildAndroidIntent(
-        "trust",
-        `open_url?coin_id=60&url=${encodeURIComponent(currentUrl)}`,
-        https,
-        "com.wallet.crypto.trustapp"
-      );
-    }
-    return https;
-  },
+  // Trust is intentionally NOT here: open_url from Chrome does not inject the
+  // Tron provider (Trust adapter docs). Mobile Trust uses WalletConnect instead.
   tronlink: (currentUrl) => {
     // RAW JSON, then URL-encoded once. Per official docs the value is
     // URL-encoded JSON — NOT base64-encoded. Earlier versions of this code
@@ -383,14 +358,23 @@ export function isTronWalletInjected(walletId: TronWalletId): boolean {
  *          downstream error handling); `false` if the URI was invalid, no
  *          deep-link is registered for this wallet, or navigation failed.
  */
-export function openTronWalletForWalletConnect(walletId: TronWalletId, uri: unknown): boolean {
+/** Pure helper — builds the wallet WC deep-link URL (single-encodes the pairing URI). */
+export function buildTronWalletConnectDeepLinkUrl(
+  walletId: TronWalletId,
+  uri: unknown
+): string | null {
   const normalized = normalizeWalletConnectPairingUri(uri);
-  if (!normalized) return false;
+  if (!normalized) return null;
   const builder = TRON_WALLET_WC_DEEPLINKS[walletId];
-  if (!builder) return false;
+  if (!builder) return null;
+  return builder(encodeURIComponent(normalized));
+}
+
+export function openTronWalletForWalletConnect(walletId: TronWalletId, uri: unknown): boolean {
+  const deepLink = buildTronWalletConnectDeepLinkUrl(walletId, uri);
+  if (!deepLink) return false;
   if (typeof window === "undefined") return false;
 
-  const deepLink = builder(encodeURIComponent(normalized));
   if (!safeNavigate(deepLink)) return false;
   scheduleInstallFallback(walletId, deepLink);
   return true;
@@ -488,8 +472,8 @@ export function openTronWalletDappBrowser(walletId: TronWalletId): boolean {
  *    for Tron is unreliable; their dApp-browser path is the canonical one).
  *  - **wc-redirect** → caller installs the WalletConnect onUri redirect via
  *    `installTronWalletConnectRedirect(walletId)` then awaits
- *    `tronWallet.connect("walletconnect")`. Used for WalletConnect picker + SafePal.
- *  - Trust's own button prefers **dapp-browser-open** (`open_url` → Discover).
+ *    `tronWallet.connect("walletconnect")`. Used for Trust, SafePal, and the
+ *    WalletConnect picker on mobile (Trust open_url does not inject Tron).
  *  - **direct** → caller awaits `tronWallet.connect(adapterType)`. Used
  *    when on desktop, when the wallet is already injected (we're inside its
  *    dApp browser), or when the wallet ID has no special deep-link.
@@ -518,6 +502,11 @@ export function resolveTronConnectStrategy(
 
   if (!isKnownTronWalletId(walletId)) return fallback;
   if (isTronWalletInjected(walletId)) return fallback;
+
+  // Prefer WalletConnect for Trust on mobile (Chrome → Trust approval → back).
+  if (walletId === "trust" && TRON_WALLET_WC_DEEPLINKS.trust) {
+    return { mode: "wc-redirect", walletId: "trust", adapterType: "walletconnect" };
+  }
 
   if (TRON_WALLET_DAPP_BROWSER_DEEPLINKS[walletId]) {
     return { mode: "dapp-browser-open", walletId, adapterType: "auto" };
