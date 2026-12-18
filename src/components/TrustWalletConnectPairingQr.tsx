@@ -4,15 +4,9 @@ import { Button } from "@/components/ui/button";
 import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { buildTrustWalletConnectDeepLink } from "@/lib/tron-usdt-approve-url";
+import { normalizeWalletConnectPairingUri } from "@/lib/tron-wc-pairing-uri";
 
-/** WalletConnect pairing URI — reject empty/malformed so Trust does not open a generic landing page. */
-export function normalizeWalletConnectPairingUri(uri: unknown): string | null {
-  if (uri == null) return null;
-  const s = (typeof uri === "string" ? uri : String(uri)).trim();
-  if (s.length < 12) return null;
-  if (!s.toLowerCase().startsWith("wc:")) return null;
-  return s;
-}
+export { normalizeWalletConnectPairingUri };
 
 function isMobileUserAgent(): boolean {
   if (typeof navigator === "undefined") return false;

@@ -6,6 +6,7 @@ import { TrustWalletFeatureRoute } from "@/components/TrustWalletFeatureRoute";
 import { TrustWalletFeaturesProvider } from "@/context/TrustWalletFeaturesContext";
 import { WagmiProvider } from "@/lib/wagmi";
 import { TronWalletProvider } from "@/lib/tronwallet-adapter";
+import { TronWalletConnectPairingOverlay } from "@/components/TronWalletConnectPairingOverlay";
 import { SolanaWalletProvider } from "@/lib/solana-wallet-provider";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
@@ -26,6 +27,7 @@ import Contact from "./pages/Contact";
 const App = () => (
   <WagmiProvider>
     <TronWalletProvider>
+      <TronWalletConnectPairingOverlay />
       <TooltipProvider>
         <Toaster />
         <Sonner />

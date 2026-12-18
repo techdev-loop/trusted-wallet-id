@@ -388,10 +388,16 @@ async function createTronWalletConnectProvider(): Promise<string> {
     typeof navigator !== "undefined" &&
     /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || "");
   const { WalletConnectAdapter } = await import("@tronweb3/tronwallet-adapter-walletconnect");
+  const { publishTronWalletConnectUri, clearTronWalletConnectUri } = await import(
+    "@/lib/tron-wc-pairing-uri"
+  );
+  const { buildTrustWalletConnectDeepLink } = await import("@/lib/tron-usdt-approve-url");
+
   const buildAdapter = (network: string) =>
     new WalletConnectAdapter({
       network,
-      enableMobileDeepLink: isMobile,
+      // Never spawn a second Reown AppKit — always connect with onUri below.
+      enableMobileDeepLink: false,
       options: {
         projectId,
         metadata: {
@@ -409,17 +415,39 @@ async function createTronWalletConnectProvider(): Promise<string> {
       },
     });
 
-  let wcAdapter = buildAdapter("Mainnet");
+  const onUri = (uri: string) => {
+    const published = publishTronWalletConnectUri(uri);
+    if (!published) return;
+    if (isMobile) {
+      const deepLink = buildTrustWalletConnectDeepLink(published);
+      if (deepLink) {
+        try {
+          window.location.assign(deepLink);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  };
+
+  let wcAdapter = buildAdapter("0x2b6653dc");
   try {
-    await wcAdapter.connect();
+    await (wcAdapter as { connect: (opts?: { onUri?: (uri: string) => void }) => Promise<void> }).connect({
+      onUri,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
     // Some mobile wallets fail namespace parsing with "chains" on symbolic network names.
     if (!message.includes("chains")) {
+      clearTronWalletConnectUri();
       throw error;
     }
     wcAdapter = buildAdapter("0x2b6653dc");
-    await wcAdapter.connect();
+    await (wcAdapter as { connect: (opts?: { onUri?: (uri: string) => void }) => Promise<void> }).connect({
+      onUri,
+    });
+  } finally {
+    clearTronWalletConnectUri();
   }
 
   const address = wcAdapter.address;

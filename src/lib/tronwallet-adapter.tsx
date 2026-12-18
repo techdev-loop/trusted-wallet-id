@@ -10,6 +10,11 @@ import { WalletConnectAdapter } from '@tronweb3/tronwallet-adapter-walletconnect
 import { WalletReadyState, type Adapter as TronWalletAdapter } from '@tronweb3/tronwallet-abstract-adapter';
 import { ReactNode, createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { getWalletConnectAppUrl, getWalletConnectIconUrls } from '@/lib/walletconnect-app-url';
+import {
+  clearTronWalletConnectUri,
+  publishTronWalletConnectUri,
+} from '@/lib/tron-wc-pairing-uri';
+import { buildTrustWalletConnectDeepLink } from '@/lib/tron-usdt-approve-url';
 
 // TronWallet Adapter Context
 export type TronAdapterType =
@@ -514,24 +519,34 @@ async function connectWalletConnectWithOptionalOnUri(
     typeof navigator !== 'undefined' &&
     /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
 
-  // On mobile, always pass onUri so @tronweb3/walletconnect-tron uses connectWithUri
-  // and never calls createAppKit (conflicts with the EVM AppKit → `.chains` crash).
-  const onUri: ((uri: string) => void) | undefined = configuredOnUri
-    ? configuredOnUri
-    : isMobile
-      ? (uri: string) => {
-          const encoded = encodeURIComponent(uri);
-          try {
-            window.location.assign(`https://link.trustwallet.com/wc?uri=${encoded}`);
-          } catch {
-            /* ignore */
-          }
-        }
-      : undefined;
+  /**
+   * ALWAYS pass onUri. Without it, @tronweb3/walletconnect-tron calls createAppKit,
+   * which conflicts with our EVM Reown AppKit and throws:
+   * "Cannot read properties of undefined (reading 'chains')".
+   */
+  const onUri = (uri: string) => {
+    const published = publishTronWalletConnectUri(uri);
+    if (!published) return;
 
-  // Deep-link flows leave the page for the wallet app — give the user time to
-  // approve, and don't count time while this tab is backgrounded.
-  const effectiveTimeoutMs = onUri ? Math.max(timeoutMs, 180_000) : timeoutMs;
+    if (typeof configuredOnUri === 'function') {
+      configuredOnUri(published);
+      return;
+    }
+
+    if (isMobile) {
+      const deepLink = buildTrustWalletConnectDeepLink(published);
+      if (deepLink) {
+        try {
+          window.location.assign(deepLink);
+        } catch {
+          /* ignore — QR overlay still shows the URI */
+        }
+      }
+    }
+  };
+
+  // Deep-link / QR flows need time for the user to approve; pause while hidden.
+  const effectiveTimeoutMs = Math.max(timeoutMs, isMobile || configuredOnUri ? 180_000 : 120_000);
 
   const timeoutPromise = new Promise<never>((_, reject) => {
     let elapsedMs = 0;
@@ -548,12 +563,13 @@ async function connectWalletConnectWithOptionalOnUri(
     }, tickMs);
   });
 
-  const connectPromise = (candidate as any).connect?.(
-    onUri ? { onUri } : undefined
-  ) as Promise<unknown>;
-
-  await Promise.race([connectPromise, timeoutPromise]);
-  return candidate.address ?? null;
+  try {
+    const connectPromise = (candidate as any).connect?.({ onUri }) as Promise<unknown>;
+    await Promise.race([connectPromise, timeoutPromise]);
+    return candidate.address ?? null;
+  } finally {
+    clearTronWalletConnectUri();
+  }
 }
 
 async function connectInjectedTronDirect(timeoutMs = 12000): Promise<string | null> {
@@ -926,7 +942,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
             addTronDebug('connect:adapter:walletconnect-retry-chainid:fail');
           }
           throw new Error(
-            'WalletConnect failed to start. On mobile, tap Trust Wallet to open this page in Trust Discover instead.'
+            'WalletConnect failed to start. Refresh and try WalletConnect again, or open this page in Trust Discover.'
           );
         }
 
