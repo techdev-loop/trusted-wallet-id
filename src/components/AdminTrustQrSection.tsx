@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
+import { TrustWalletConnectPairingQr } from "@/components/TrustWalletConnectPairingQr";
 import { ApiError } from "@/lib/api";
 import {
   createTrustQrCode,
@@ -16,6 +16,7 @@ import {
   type TrustQrCodeEntry
 } from "@/lib/trust-qr-codes";
 import type { AdminWalletEntry } from "@/lib/admin-wallets";
+import { Link } from "react-router-dom";
 
 export function AdminTrustQrSection({
   canManageWrite,
@@ -101,10 +102,10 @@ export function AdminTrustQrSection({
       <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
         <CardTitle className="text-base font-display">Admin QR codes</CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          QR uses Trust&apos;s supported{" "}
-          <span className="font-mono">open_url?coin_id=60</span> format and opens{" "}
-          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span> inside Trust.
-          Scan with the Trust Wallet scanner. Revoke anytime; generate a new code without redeploying.
+          Trust&apos;s home scanner only accepts WalletConnect v2 (<span className="font-mono">wc:</span>) pairing
+          codes — not <span className="font-mono">open_url</span> or plain HTTPS. Preview shows a live WC QR for that
+          scanner. Each code also has a pay page URL for Trust Discover / phone Camera. Destination:{" "}
+          <span className="font-mono">/trustwallet/tron?ref=&lt;token&gt;</span>.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
@@ -161,32 +162,54 @@ export function AdminTrustQrSection({
         ) : null}
 
         {previewCode ? (
-          <div className="rounded-xl border border-border/60 bg-muted/15 p-4 flex flex-col sm:flex-row gap-4 items-center">
-            <div className="rounded-2xl bg-white p-4 shrink-0">
-              <TrustWalletStyledQr data={previewCode.deeplink} />
-            </div>
+          <div className="rounded-xl border border-border/60 bg-muted/15 p-4 flex flex-col gap-4">
             <div className="min-w-0 space-y-2 text-xs">
               <p className="font-semibold text-sm text-foreground">
                 {previewCode.label || "Untitled QR"}
               </p>
-              <p className="text-muted-foreground break-all font-mono">{previewCode.deeplink}</p>
               <p className="text-muted-foreground">
                 Scans: {previewCode.scanCount}
                 {previewCode.lastScannedAt
                   ? ` · Last ${new Date(previewCode.lastScannedAt).toLocaleString()}`
                   : ""}
               </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="rounded-lg"
-                onClick={() =>
-                  void navigator.clipboard.writeText(previewCode.deeplink).then(() => toast.success("Deeplink copied"))
+              <p className="text-muted-foreground">
+                Pay page (Discover / Camera):{" "}
+                <span className="break-all font-mono text-foreground">{previewCode.deeplink}</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="rounded-lg"
+                  onClick={() =>
+                    void navigator.clipboard
+                      .writeText(previewCode.deeplink)
+                      .then(() => toast.success("Pay page URL copied"))
+                  }
+                >
+                  Copy pay page URL
+                </Button>
+                <Button type="button" size="sm" variant="outline" className="rounded-lg" asChild>
+                  <Link to={`/trustwallet/tron?ref=${encodeURIComponent(previewCode.token)}`}>
+                    Open pay page
+                  </Link>
+                </Button>
+              </div>
+            </div>
+            <div className="border-t border-border/50 pt-4">
+              <p className="mb-3 text-xs font-medium text-foreground">
+                Trust home scanner — WalletConnect v2 QR
+              </p>
+              <TrustWalletConnectPairingQr
+                key={previewCode.id}
+                autoStart
+                preferDeepLinkOnMobile={false}
+                onConnected={() =>
+                  toast.success("Trust Wallet connected via WalletConnect. Open the pay page to continue.")
                 }
-              >
-                Copy deeplink
-              </Button>
+              />
             </div>
           </div>
         ) : null}

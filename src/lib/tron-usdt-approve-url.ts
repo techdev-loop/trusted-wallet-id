@@ -8,13 +8,12 @@ import { FIULINK_SITE_URL } from "@/lib/site-url";
 export const TRUST_WALLET_TRON_COIN_ID = 195;
 
 /**
- * Ethereum SLIP-44 — the only `coin_id` Trust documents for `open_url` and that the
- * home QR scanner still accepts after 2025/2026 app updates (60 / 714 / 501).
- * Destination URL can still be the Tron pay page; coin_id selects Trust's browser route.
+ * @deprecated Trust home scanner no longer accepts `open_url` (shows "isn't supported").
+ * Prefer WalletConnect v2 `wc:` pairing QRs + HTTPS pay page for Discover.
  */
 export const TRUST_WALLET_OPEN_URL_COIN_ID = 60;
 
-/** Trust Wallet pay page path (final destination after QR / open_url). */
+/** Trust Wallet pay page path. */
 export const TRUST_WALLET_TRON_PAY_PAGE_PATH = "/trustwallet/tron";
 
 /** Public QR page — direct visits show the Receive UI. */
@@ -52,9 +51,8 @@ export function buildTrustWalletTronPayUrl(token?: string, siteUrl: string = FIU
 }
 
 /**
- * Trust Wallet home-scanner / share deeplink.
- * Format Trust still accepts: `link.trustwallet.com/open_url?coin_id=60&url=<tron pay URL>`.
- * Destination is always `https://www.fiulink.com/trustwallet/tron` (+ optional `?ref=`).
+ * @deprecated Trust home scanner rejects `open_url` after recent app updates.
+ * Kept for Discover / manual open experiments only — do not encode in home-scanner QRs.
  */
 export function buildTrustWalletOpenUrlDeeplink(targetUrl: string = buildTrustWalletTronPayUrl()): string {
   const trimmed = targetUrl.trim();
@@ -62,15 +60,29 @@ export function buildTrustWalletOpenUrlDeeplink(targetUrl: string = buildTrustWa
   return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_OPEN_URL_COIN_ID}&url=${encodeURIComponent(trimmed)}`;
 }
 
-/** Admin / public QR payload — Trust `open_url` → Tron pay page. */
-export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
-  return buildTrustWalletOpenUrlDeeplink(buildTrustWalletTronPayUrl(token, siteUrl));
+/**
+ * Trust WalletConnect v2 deep link (mobile handoff from a browser, not the home-scanner QR payload).
+ * Home scanner expects the raw `wc:` URI; this wraps it to open Trust from Safari/Chrome.
+ * @see https://developer.trustwallet.com/developer/develop-for-trust/deeplinking
+ */
+export function buildTrustWalletConnectDeepLink(wcUri: string): string {
+  const normalized = wcUri.trim();
+  if (!normalized.toLowerCase().startsWith("wc:")) return "";
+  return `https://link.trustwallet.com/wc?uri=${encodeURIComponent(normalized)}`;
 }
 
-/** Public / legacy QR page value. */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletOpenUrlDeeplink(buildTrustWalletTronPayUrl());
+/**
+ * Stored / shareable admin QR target — HTTPS Tron pay page (Discover paste or phone Camera).
+ * Trust home scanner does not open HTTPS; use a live WalletConnect `wc:` QR for that scanner.
+ */
+export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
+  return buildTrustWalletTronPayUrl(token, siteUrl);
+}
 
-/** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */
+/** Public pay page URL (Discover / Camera). Home-scanner connect uses live WC pairing instead. */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletTronPayUrl();
+
+/** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK`; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {
   if (tronPayEnabled === false) {
     return "";

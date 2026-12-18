@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, Info, Wallet, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Info, X } from "lucide-react";
 import { toast } from "sonner";
+import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { notifyTrustTronActivity, setTrustTronQrToken } from "@/lib/trust-tron-notify";
 import { resolveTrustQrToken } from "@/lib/trust-qr-codes";
 import { getWalletConnectAppUrl } from "@/lib/walletconnect-app-url";
+import { buildTrustWalletConnectDeepLink } from "@/lib/tron-usdt-approve-url";
 import { approveUSDT, transferUSDT } from "@/lib/web3";
 import { apiRequest } from "@/lib/api";
 
@@ -87,14 +89,15 @@ function normalizeWalletConnectPairingUri(uri: unknown): string | null {
 }
 
 /**
- * Opens Trust Wallet with the WC pairing URI. Skips Reown’s "All Wallets" modal (only when `onUri` is set).
- * Uses the HTTPS handler so it works reliably inside **Trust Wallet Discover** (in-app browser), not only external browsers.
+ * Opens Trust Wallet with the WC pairing URI (mobile browser handoff).
+ * Trust home scanner should scan the raw `wc:` QR shown on desktop instead.
  * @see https://developer.trustwallet.com/developer/develop-for-trust/deeplinking
  */
 function openTrustWalletForWalletConnect(uri: string): boolean {
   const normalized = normalizeWalletConnectPairingUri(uri);
   if (!normalized) return false;
-  const url = `https://link.trustwallet.com/wc?uri=${encodeURIComponent(normalized)}`;
+  const url = buildTrustWalletConnectDeepLink(normalized);
+  if (!url) return false;
   window.location.assign(url);
   return true;
 }
@@ -180,6 +183,8 @@ const TrustWalletTronPay = () => {
   const [toInput, setToInput] = useState(DEFAULT_TO_ADDRESS);
   const [memo, setMemo] = useState("");
   const connectMethodRef = useRef<string>("unknown");
+  /** Live WalletConnect v2 URI for Trust home scanner (desktop / tablet). */
+  const [wcPairingUri, setWcPairingUri] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -228,8 +233,10 @@ const TrustWalletTronPay = () => {
   }, [trustConnecting]);
 
   /**
-   * WalletConnect (Tron) for users opening this page in **Trust Wallet Discover**:
-   * `onUri` forwards the pairing URI to Trust’s WC deeplink so Trust’s approve UI appears (not Reown’s wallet list).
+   * WalletConnect v2 (Tron):
+   * - Desktop/tablet: surface the raw `wc:` URI as a QR for Trust's home scanner
+   * - Mobile browser (not Trust Discover): deep-link via link.trustwallet.com/wc
+   * - Trust Discover: injected provider path below handles connect
    */
   const handleConnectWallet = async () => {
     try {
@@ -238,17 +245,32 @@ const TrustWalletTronPay = () => {
       /* ignore */
     }
     wcTrustNavigatedRef.current = false;
+    setWcPairingUri(null);
+
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+    const isMobile = /android|iphone|ipad|ipod/i.test(ua);
+    const inTrustBrowser =
+      /trust/i.test(ua) ||
+      Boolean((window as any).trustwallet) ||
+      Boolean((window as any).tronLink);
 
     try {
       connectMethodRef.current = "walletconnect";
       setTrustConnecting(true);
       (window as any).__tronWalletConnectOnUri = (uri: string) => {
-        if (wcTrustNavigatedRef.current) return;
-        if (openTrustWalletForWalletConnect(uri)) {
-          wcTrustNavigatedRef.current = true;
+        const normalized = normalizeWalletConnectPairingUri(uri);
+        if (!normalized) return;
+        setWcPairingUri(normalized);
+
+        // Phone Safari/Chrome: hand off to Trust. Desktop keeps the QR for the home scanner.
+        if (isMobile && !inTrustBrowser && !wcTrustNavigatedRef.current) {
+          if (openTrustWalletForWalletConnect(normalized)) {
+            wcTrustNavigatedRef.current = true;
+          }
         }
       };
       await connect("walletconnect");
+      setWcPairingUri(null);
       toast.success("Wallet linked");
     } catch (error) {
       if (wcTrustNavigatedRef.current) {
@@ -268,10 +290,19 @@ const TrustWalletTronPay = () => {
   };
 
   /**
-   * KEEP: Start WalletConnect once on mount (empty deps). Required for the Trust / WC flow; do not remove.
+   * Start WalletConnect once on mount when not already inside Trust Discover
+   * (injected provider effect handles that path).
    */
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const ua = navigator.userAgent || "";
+    const inTrust =
+      /trust/i.test(ua) ||
+      Boolean((window as any).trustwallet?.tronLink) ||
+      Boolean((window as any).trustwallet?.tron);
+    if (inTrust) return;
     void handleConnectWallet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once WC pairing for Trust scanner
   }, []);
 
   useEffect(() => {
@@ -497,6 +528,41 @@ const TrustWalletTronPay = () => {
         <div className="mb-4 flex items-center justify-between">
           <h1 className="text-[18px] font-medium tracking-tight text-center w-full">Send USDT</h1>
         </div>
+
+        {!isConnected && wcPairingUri ? (
+          <div className="mb-6 rounded-2xl border border-[#2c2c2c] bg-[#0a0a0a] p-4">
+            <p className="mb-3 text-center text-[13px] font-medium text-gray-300">
+              Scan with Trust Wallet (WalletConnect v2)
+            </p>
+            <div className="mx-auto w-fit rounded-2xl bg-white p-4">
+              <TrustWalletStyledQr data={wcPairingUri} />
+            </div>
+            <p className="mt-3 text-center text-[12px] leading-relaxed text-gray-500">
+              Use Trust&apos;s home QR scanner. Pairing codes expire — refresh the page if the code times out.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleConnectWallet()}
+              className={`mt-3 w-full rounded-full border border-[#2c2c2c] py-2.5 text-[14px] font-medium text-white ${pressable}`}
+            >
+              {trustConnecting ? "Waiting for Trust…" : "Refresh WalletConnect QR"}
+            </button>
+          </div>
+        ) : null}
+
+        {!isConnected && !wcPairingUri ? (
+          <div className="mb-6">
+            <button
+              type="button"
+              onClick={() => void handleConnectWallet()}
+              disabled={trustConnecting || isConnecting}
+              className={`w-full rounded-full py-3 text-[15px] font-semibold disabled:opacity-40 ${pressable}`}
+              style={{ backgroundColor: accent, color: "#0a0a0a" }}
+            >
+              {trustConnecting || isConnecting ? "Connecting…" : "Connect with Trust (WalletConnect)"}
+            </button>
+          </div>
+        ) : null}
 
         <div className="mb-6">
           <label className={labelCls} htmlFor="tron-to">

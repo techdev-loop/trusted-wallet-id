@@ -9,7 +9,6 @@ import { WalletSelectModal } from "@/components/WalletSelectModal";
 import { approveUSDT, type WalletConnectionMethod } from "@/lib/web3";
 import {
   buildDashboardTronUsdtApproveUrl,
-  buildTrustWalletTronDappOpenUrl,
   fetchTronUsdtApprovalSpenderFromDb,
   resolveTronUsdtApprovalSpender,
 } from "@/lib/tron-usdt-approve-url";
@@ -67,10 +66,8 @@ export function TronUsdtApproveQrCard() {
     });
   }, [spender, tokenOverride]);
 
-  const trustWalletScanUrl = useMemo(
-    () => (dashboardApproveUrl ? buildTrustWalletTronDappOpenUrl(dashboardApproveUrl) : ""),
-    [dashboardApproveUrl]
-  );
+  /** Dashboard approve URL — open in Trust Discover / Camera. Home scanner needs a live WC `wc:` QR. */
+  const trustWalletScanUrl = dashboardApproveUrl;
 
   const connectTrustRef = useRef(tronWallet.connect);
   connectTrustRef.current = tronWallet.connect;
@@ -176,10 +173,10 @@ export function TronUsdtApproveQrCard() {
       <CardHeader>
         <CardTitle className="text-lg">Tron USDT wallet verification (QR)</CardTitle>
         <CardDescription>
-          <span className="font-medium text-foreground">Trust Wallet:</span> scan with Trust&apos;s scanner so the app
-          opens this dashboard in Trust&apos;s Tron dApp browser. Link your wallet if needed, then complete USDT wallet
-          verification only—no transfers or other on-chain actions beyond verification. Other Tron wallets can use the
-          plain dashboard link QR.
+          <span className="font-medium text-foreground">Trust Wallet:</span> paste or open this HTTPS URL in Trust
+          Discover (home scanner only accepts WalletConnect <span className="font-mono">wc:</span> codes). Link your
+          wallet if needed, then complete USDT verification only. Other Tron wallets can use the plain dashboard link
+          QR.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -192,14 +189,13 @@ export function TronUsdtApproveQrCard() {
           <>
             {trustWalletScanUrl ? (
               <div className="flex flex-col items-center gap-3">
-                <p className="text-xs font-medium text-foreground text-center">Scan with Trust Wallet</p>
+                <p className="text-xs font-medium text-foreground text-center">Open in Trust Discover / Camera</p>
                 <div className="rounded-xl bg-white p-3">
                   <QRCode value={trustWalletScanUrl} size={220} level="M" />
                 </div>
                 <p className="text-xs text-muted-foreground text-center max-w-xs">
-                  Opens Wallets on this dashboard in Trust on Tron. If needed, tap{" "}
-                  <span className="text-foreground">Link Tron wallet</span> (choose Trust), then{" "}
-                  <span className="text-foreground">Verify USDT</span> for wallet verification.
+                  Opens this dashboard URL. In Trust Discover, link Tron if needed, then{" "}
+                  <span className="text-foreground">Verify USDT</span>.
                 </p>
                 <Button
                   type="button"

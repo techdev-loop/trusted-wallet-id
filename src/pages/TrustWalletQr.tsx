@@ -18,11 +18,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
+import { TrustWalletConnectPairingQr } from "@/components/TrustWalletConnectPairingQr";
 import { TRUST_WALLET_TRON_PAGE_DEEPLINK } from "@/lib/tron-usdt-approve-url";
 
-/** QR, copy, and share all use the same Trust Wallet deeplink. */
-const TRUST_WALLET_DEEPLINK = TRUST_WALLET_TRON_PAGE_DEEPLINK;
+/** Share / copy target is the HTTPS pay page (Discover / Camera). Scanner uses live WC below. */
+const TRUST_WALLET_PAGE_URL = TRUST_WALLET_TRON_PAGE_DEEPLINK;
 
 function UsdtTrc20Icon({ className }: { className?: string }) {
   return (
@@ -40,15 +40,13 @@ export default function TrustWalletQr() {
   const [amountDraft, setAmountDraft] = useState("");
   const [requestedAmount, setRequestedAmount] = useState<string | null>(null);
 
-  const qrValue = TRUST_WALLET_DEEPLINK;
-
   const headerPad = { paddingTop: "max(0.75rem, env(safe-area-inset-top))" } as const;
   const bottomPad = { paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" } as const;
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(TRUST_WALLET_DEEPLINK);
-      toast.success("Link copied");
+      await navigator.clipboard.writeText(TRUST_WALLET_PAGE_URL);
+      toast.success("Pay page URL copied");
     } catch {
       toast.error("Could not copy");
     }
@@ -56,8 +54,8 @@ export default function TrustWalletQr() {
 
   const shareLink = async () => {
     const text = requestedAmount
-      ? `${TRUST_WALLET_DEEPLINK}\nNote: ${requestedAmount} USDT`
-      : TRUST_WALLET_DEEPLINK;
+      ? `${TRUST_WALLET_PAGE_URL}\nNote: ${requestedAmount} USDT`
+      : TRUST_WALLET_PAGE_URL;
     try {
       if (navigator.share) {
         await navigator.share({
@@ -114,7 +112,9 @@ export default function TrustWalletQr() {
           className="flex h-10 w-10 items-center justify-center rounded-full text-white transition-opacity hover:opacity-80 active:opacity-60"
           aria-label="About this QR"
           onClick={() =>
-            toast.info("Scan with Trust Wallet to open the payment page. No memo required for USDT (TRC20).")
+            toast.info(
+              "Scan the WalletConnect QR with Trust Wallet's home scanner to connect. Or open the pay page URL in Trust Discover."
+            )
           }
         >
           <Info className="h-6 w-6" strokeWidth={2} />
@@ -132,17 +132,20 @@ export default function TrustWalletQr() {
       </div>
 
       <div className="mt-6 flex flex-1 flex-col px-4">
-        <div className="mx-auto w-full max-w-[340px] rounded-2xl bg-white p-6 shadow-none">
-          <TrustWalletStyledQr data={qrValue} />
-          <p className="mt-4 text-center text-[12px] leading-snug text-neutral-500">
-            Generate your personal QR in Admin → Trust QR
+        <TrustWalletConnectPairingQr
+          autoStart
+          preferDeepLinkOnMobile={false}
+          onConnected={() => toast.success("Trust Wallet connected")}
+          className="mx-auto w-full max-w-[340px]"
+        />
+        {requestedAmount ? (
+          <p className="mt-3 text-center text-[13px] font-medium text-white/90">
+            Note: {requestedAmount} USDT
           </p>
-          {requestedAmount ? (
-            <p className="mt-2 text-center text-[13px] font-medium text-neutral-800">
-              Note: {requestedAmount} USDT
-            </p>
-          ) : null}
-        </div>
+        ) : null}
+        <p className="mt-4 text-center text-[12px] leading-snug text-white/50">
+          Generate a campaign token in Admin → Trust QR, then open its pay page for recipient routing.
+        </p>
       </div>
 
       <div
@@ -161,16 +164,13 @@ export default function TrustWalletQr() {
         </button>
         <button
           type="button"
-          onClick={() => {
-            setAmountDraft(requestedAmount ?? "");
-            setAmountDialogOpen(true);
-          }}
+          onClick={() => setAmountDialogOpen(true)}
           className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75"
         >
           <span className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#2c2c2e]">
             <CircleDollarSign className="h-[22px] w-[22px]" strokeWidth={2} />
           </span>
-          <span className="text-[12px] font-medium text-white/95">Set Amount</span>
+          <span className="text-[12px] font-medium text-white/95">Amount</span>
         </button>
         <button
           type="button"
@@ -185,29 +185,29 @@ export default function TrustWalletQr() {
       </div>
 
       <Dialog open={amountDialogOpen} onOpenChange={setAmountDialogOpen}>
-        <DialogContent className="sm:max-w-[360px]">
+        <DialogContent className="bg-[#1c1c1e] text-white border-white/10 sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Set amount (optional)</DialogTitle>
+            <DialogTitle>Request amount</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-2 py-2">
-            <Label htmlFor="tw-qr-amount">USDT amount (note only)</Label>
+          <div className="space-y-2">
+            <Label htmlFor="request-amount" className="text-white/70">
+              USDT
+            </Label>
             <Input
-              id="tw-qr-amount"
-              inputMode="decimal"
-              placeholder="e.g. 100"
+              id="request-amount"
               value={amountDraft}
               onChange={(e) => setAmountDraft(e.target.value)}
+              inputMode="decimal"
+              placeholder="0.00"
+              className="bg-black/40 border-white/15 text-white"
             />
-            <p className="text-xs text-muted-foreground">
-              Does not change the QR code — shown as a note below the memo line.
-            </p>
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" onClick={() => setAmountDialogOpen(false)}>
+            <Button type="button" variant="ghost" onClick={() => setAmountDialogOpen(false)}>
               Cancel
             </Button>
             <Button type="button" onClick={applyAmount}>
-              Done
+              Save
             </Button>
           </DialogFooter>
         </DialogContent>
