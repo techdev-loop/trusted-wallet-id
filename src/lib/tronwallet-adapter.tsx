@@ -508,11 +508,23 @@ async function connectWalletConnectWithOptionalOnUri(
   const win = window as any;
   const onUri = win.__tronWalletConnectOnUri as ((uri: string) => void) | undefined;
 
+  // Deep-link flows leave the page for the wallet app — give the user time to
+  // approve, and don't count time while this tab is backgrounded.
+  const effectiveTimeoutMs = onUri ? Math.max(timeoutMs, 180_000) : timeoutMs;
+
   const timeoutPromise = new Promise<never>((_, reject) => {
-    const timer = setTimeout(() => {
-      clearTimeout(timer);
-      reject(new Error('Adapter connect timeout'));
-    }, timeoutMs);
+    let elapsedMs = 0;
+    const tickMs = 1000;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
+      elapsedMs += tickMs;
+      if (elapsedMs >= effectiveTimeoutMs) {
+        clearInterval(timer);
+        reject(new Error('Adapter connect timeout'));
+      }
+    }, tickMs);
   });
 
   const connectPromise = (candidate as any).connect?.(
@@ -865,8 +877,8 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       try {
         addTronDebug(`connect:adapter:start:${adapterType}`);
         if (adapterType === 'walletconnect') {
-          // WalletConnect modal can take longer on mobile.
-          await connectWalletConnectWithOptionalOnUri(currentAdapter, 20000);
+          // Mobile WC deep-link: user leaves the tab to approve in Trust/SafePal.
+          await connectWalletConnectWithOptionalOnUri(currentAdapter, 180_000);
         } else {
           await connectAdapterWithTimeout(currentAdapter, 10000);
         }

@@ -462,8 +462,18 @@ export function resolveTronConnectStrategy(
     adapterType: perWalletAdapter ?? "auto",
   };
 
-  if (!isKnownTronWalletId(walletId)) return fallback;
   if (!isMobileBrowser()) return fallback;
+
+  /**
+   * Generic "WalletConnect" picker entry has id `walletconnect`, which is not a
+   * TronWalletId. On mobile that used to fall through to AppKit modal (broken /
+   * unscannable on the same phone). Route it through Trust's WC deep link instead.
+   */
+  if (walletId === "walletconnect") {
+    return { mode: "wc-redirect", walletId: "trust", adapterType: "walletconnect" };
+  }
+
+  if (!isKnownTronWalletId(walletId)) return fallback;
   if (isTronWalletInjected(walletId)) return fallback;
 
   if (TRON_WALLET_DAPP_BROWSER_DEEPLINKS[walletId]) {

@@ -18,6 +18,8 @@ export function getWalletConnectAppUrl(): string {
     if (raw) {
       return trimTrailingSlash(raw);
     }
+    // Stable production origin for Reown Allowlist / WC metadata (www vs apex).
+    return "https://www.fiulink.com";
   }
   if (typeof window !== "undefined") {
     return window.location.origin;

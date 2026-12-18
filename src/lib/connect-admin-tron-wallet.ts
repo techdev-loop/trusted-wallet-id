@@ -42,7 +42,10 @@ export async function connectAdminTronWallet(
       return { status: "connected", address };
     } catch (wcError) {
       if (handle.navigatedRef.current) {
-        return { status: "navigated-away" };
+        // Deep-link opened the wallet; if approval never completed, surface a clear retry.
+        throw new Error(
+          "Opened your wallet for WalletConnect. Approve the connection, then return here and try again if needed."
+        );
       }
       throw wcError;
     } finally {

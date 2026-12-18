@@ -311,7 +311,13 @@ const Dashboard = () => {
             try {
               normalizedAddress = await tronWallet.connect("walletconnect", { forceFresh: true });
             } catch (wcError) {
-              if (handle.navigatedRef.current) return; // navigated to wallet app
+              // Still waiting for approval after deep-link — keep UI in connecting state
+              // only if we never navigated; if we did navigate and timed out, tell the user.
+              if (handle.navigatedRef.current) {
+                throw new Error(
+                  "Opened your wallet for WalletConnect. Approve the connection, then return here and try again if needed."
+                );
+              }
               throw wcError;
             } finally {
               handle.cleanup();

@@ -370,7 +370,7 @@ export function WalletSelectModal({
                         }
                         if (wallet.id === "walletconnect" && selectedChain === "tron") {
                           return isMobile
-                            ? "Mobile: Tap to open Trust/other wallet app and approve connection"
+                            ? "Mobile: Opens Trust Wallet to approve WalletConnect, then return here"
                             : "Desktop: Scan WalletConnect QR with your wallet app";
                         }
                         // Show mobile-specific instructions for Phantom
