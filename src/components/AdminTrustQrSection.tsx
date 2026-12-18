@@ -101,10 +101,10 @@ export function AdminTrustQrSection({
       <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
         <CardTitle className="text-base font-display">Admin QR codes</CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          QR encodes a plain <span className="font-mono">https://bomb-arena-two.vercel.app/&lt;token&gt;</span>{" "}
-          URL (Trust&apos;s home scanner rejects <span className="font-mono">open_url</span> deeplinks). Scan with
-          the phone Camera, or open Discover in Trust and paste the URL. Revoke anytime; generate a new code without
-          redeploying.
+          QR encodes{" "}
+          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span> (plain HTTPS —
+          Trust&apos;s home scanner rejects <span className="font-mono">open_url</span> deeplinks). Scan with Camera or
+          open Discover and paste the URL. Revoke anytime; generate a new code without redeploying.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-5 space-y-5">

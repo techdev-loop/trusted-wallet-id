@@ -47,16 +47,16 @@ function generateToken(): string {
 }
 
 /**
- * Plain HTTPS scan target (bomb-arena).
+ * Plain HTTPS scan target → Tron pay page.
  * Trust Wallet's home QR scanner rejects `link.trustwallet.com/open_url` ("QR code isn't supported"
  * after recent app updates). Encode a normal https URL so Camera / Discover / any QR reader works.
  */
-const TRUST_QR_BOMB_ARENA_BASE = "https://bomb-arena-two.vercel.app";
+const TRUST_QR_TRON_PAY_PATH = "/trustwallet/tron";
 
-function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, _siteUrl: string): TrustQrCodeListItem {
-  // Preview/admin still show the fiulink relay path; QR payload is the bomb-arena HTTPS URL.
+function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, siteUrl: string): TrustQrCodeListItem {
   const relayPath = `/trustwallet/qr/relay/${row.token}`;
-  const deeplink = `${TRUST_QR_BOMB_ARENA_BASE}/${encodeURIComponent(row.token)}`;
+  const base = `${siteUrl.replace(/\/$/, "")}${TRUST_QR_TRON_PAY_PATH}`;
+  const deeplink = `${base}?ref=${encodeURIComponent(row.token)}`;
   return {
     id: row.id,
     token: row.token,

@@ -32,24 +32,34 @@ export function buildTrustQrRelayDestination(token?: string): string {
   return `${base}/`;
 }
 
+/** Canonical Tron pay page URL (scanner-safe HTTPS — no Trust `open_url` wrapper). */
+export function buildTrustWalletTronPayUrl(token?: string, siteUrl: string = FIULINK_SITE_URL): string {
+  const base = `${siteUrl.replace(/\/$/, "")}${TRUST_WALLET_TRON_PAY_PAGE_PATH}`;
+  if (token?.trim()) {
+    return `${base}?ref=${encodeURIComponent(token.trim())}`;
+  }
+  return base;
+}
+
 /**
- * HTTPS URL encoded in admin / public Trust QRs (opens bomb-arena with optional token).
+ * HTTPS URL encoded in admin / public Trust QRs.
+ * Opens `https://www.fiulink.com/trustwallet/tron` (optional `?ref=` for admin attribution).
  * Do not wrap in `link.trustwallet.com/open_url` for QR payloads — Trust's home scanner
  * returns "This QR code isn't supported" for those deeplinks on recent app versions.
  */
-export function buildTrustWalletQrDeeplink(token: string, _siteUrl: string = FIULINK_SITE_URL): string {
-  return buildTrustQrRelayDestination(token);
+export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
+  return buildTrustWalletTronPayUrl(token, siteUrl);
 }
 
-/** Optional: open bomb-arena inside Trust's dApp browser when tapped from another mobile browser. */
-export function buildTrustWalletOpenUrlDeeplink(targetUrl: string = TRUST_WALLET_QR_RELAY_URL): string {
+/** Optional: open a URL inside Trust's dApp browser when tapped from another mobile browser. */
+export function buildTrustWalletOpenUrlDeeplink(targetUrl: string = buildTrustWalletTronPayUrl()): string {
   const trimmed = targetUrl.trim();
   if (!trimmed) return "";
   return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(trimmed)}`;
 }
 
-/** Legacy public QR page value — plain HTTPS (scanner-safe). */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = TRUST_WALLET_QR_RELAY_URL;
+/** Public / legacy QR page value — plain HTTPS Tron pay (scanner-safe). */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletTronPayUrl();
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {
