@@ -56,3 +56,15 @@ export async function resolveTrustQrToken(token: string): Promise<TrustQrResolve
     auth: false
   });
 }
+
+export interface PublicTrustQrCode {
+  token: string;
+  label: string | null;
+  deeplink: string;
+  relayPath: string;
+}
+
+/** Latest active admin QR — powers `/trustwallet/qr` so it matches Admin → Trust QR. */
+export async function fetchPublicTrustQrCode(): Promise<PublicTrustQrCode> {
+  return apiRequest<PublicTrustQrCode>("/trust-tron/qr/public", { auth: false });
+}

@@ -277,3 +277,27 @@ export async function lookupTrustQrToken(token: string): Promise<TrustQrCodeRow 
   );
   return result.rows[0] ?? null;
 }
+
+/**
+ * Latest active admin QR — used by the public `/trustwallet/qr` page so it shows
+ * the same deeplink / token as Admin → Trust QR (not a separate static code).
+ */
+export async function getLatestActiveTrustQrCode(siteUrl: string): Promise<TrustQrCodeListItem | null> {
+  const result = await walletDb.query<TrustQrCodeRow & { admin_wallet_address: string | null }>(
+    `
+      SELECT q.id, q.token, q.created_by_user_id, q.label, q.admin_wallet_id, q.chain, q.status,
+             q.scan_count, q.last_scanned_at, q.created_at, q.updated_at,
+             aw.wallet_address AS admin_wallet_address
+      FROM trust_qr_codes q
+      LEFT JOIN admin_wallets aw ON aw.id = q.admin_wallet_id
+      WHERE q.status = 'active'
+      ORDER BY q.created_at DESC
+      LIMIT 1
+    `
+  );
+  const row = result.rows[0];
+  if (!row) {
+    return null;
+  }
+  return mapListItem(row, row.admin_wallet_address, siteUrl);
+}

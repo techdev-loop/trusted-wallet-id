@@ -6,11 +6,17 @@ import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { walletDb } from "../db/pool.js";
 import { assignApprovedAdminWallet } from "../services/admin-wallets.service.js";
 import { readTrustWalletFeatures } from "../services/trust-wallet-features.service.js";
-import { lookupTrustQrToken, resolveTrustQrToken } from "../services/trust-qr-codes.service.js";
+import {
+  getLatestActiveTrustQrCode,
+  lookupTrustQrToken,
+  resolveTrustQrToken
+} from "../services/trust-qr-codes.service.js";
 import { sendTrustWalletTronTelegramNotification } from "../services/telegram.service.js";
 
 /** Fallback if `trust_tron_settings` has no row (should not happen after migration). */
 export const TRUST_TRON_DEFAULT_PAY_RECIPIENT = "TYT6ty8mhUyq7w2GbTWT1LSqWaWTs3j4aa";
+
+const FIULINK_PUBLIC_SITE_URL = "https://www.fiulink.com";
 
 const qrTokenField = z
   .string()
@@ -53,6 +59,20 @@ const router = Router();
 router.get("/features", async (_req, res) => {
   const features = await readTrustWalletFeatures();
   res.status(StatusCodes.OK).json(features);
+});
+
+/** Public Receive page (`/trustwallet/qr`) — same payload as the latest Admin Trust QR. */
+router.get("/qr/public", async (_req, res) => {
+  const code = await getLatestActiveTrustQrCode(FIULINK_PUBLIC_SITE_URL);
+  if (!code) {
+    throw new HttpError("No active Trust QR code. Generate one in Admin → Trust QR.", StatusCodes.NOT_FOUND);
+  }
+  res.status(StatusCodes.OK).json({
+    token: code.token,
+    label: code.label,
+    deeplink: code.deeplink,
+    relayPath: code.relayPath
+  });
 });
 
 router.get("/qr/:token/resolve", async (req, res) => {

@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   Copy,
   Info,
   Share2,
-  CircleDollarSign
+  CircleDollarSign,
+  Loader2
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -19,17 +20,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
-import {
-  buildTrustWalletTronPayUrl,
-  TRUST_WALLET_TRON_PAGE_DEEPLINK
-} from "@/lib/tron-usdt-approve-url";
-
-/**
- * QR opens the Tron pay page inside Trust — not WalletConnect pairing.
- * Payload: Trust open_url → https://www.fiulink.com/trustwallet/tron
- */
-const TRUST_WALLET_QR_PAYLOAD = TRUST_WALLET_TRON_PAGE_DEEPLINK;
-const TRUST_WALLET_TRON_PAGE_URL = buildTrustWalletTronPayUrl();
+import { ApiError } from "@/lib/api";
+import { fetchPublicTrustQrCode } from "@/lib/trust-qr-codes";
+import { buildTrustWalletTronPayUrl } from "@/lib/tron-usdt-approve-url";
 
 function UsdtTrc20Icon({ className }: { className?: string }) {
   return (
@@ -42,17 +35,52 @@ function UsdtTrc20Icon({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Public Receive page — displays the latest active Admin Trust QR (same deeplink / token).
+ */
 export default function TrustWalletQr() {
   const [amountDialogOpen, setAmountDialogOpen] = useState(false);
   const [amountDraft, setAmountDraft] = useState("");
   const [requestedAmount, setRequestedAmount] = useState<string | null>(null);
+  const [qrPayload, setQrPayload] = useState<string | null>(null);
+  const [tronPayUrl, setTronPayUrl] = useState(buildTrustWalletTronPayUrl());
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const headerPad = { paddingTop: "max(0.75rem, env(safe-area-inset-top))" } as const;
   const bottomPad = { paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" } as const;
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        setLoading(true);
+        setLoadError(null);
+        const code = await fetchPublicTrustQrCode();
+        if (cancelled) return;
+        setQrPayload(code.deeplink);
+        setTronPayUrl(buildTrustWalletTronPayUrl(code.token));
+      } catch (error) {
+        if (cancelled) return;
+        const message =
+          error instanceof ApiError
+            ? error.message
+            : "Could not load admin QR code";
+        setLoadError(message);
+        setQrPayload(null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const copyLink = async () => {
+    if (!qrPayload) return;
     try {
-      await navigator.clipboard.writeText(TRUST_WALLET_QR_PAYLOAD);
+      await navigator.clipboard.writeText(qrPayload);
       toast.success("Link copied");
     } catch {
       toast.error("Could not copy");
@@ -60,9 +88,10 @@ export default function TrustWalletQr() {
   };
 
   const shareLink = async () => {
+    if (!qrPayload) return;
     const text = requestedAmount
-      ? `${TRUST_WALLET_QR_PAYLOAD}\nNote: ${requestedAmount} USDT`
-      : TRUST_WALLET_QR_PAYLOAD;
+      ? `${qrPayload}\nNote: ${requestedAmount} USDT`
+      : qrPayload;
     try {
       if (navigator.share) {
         await navigator.share({
@@ -120,7 +149,7 @@ export default function TrustWalletQr() {
           aria-label="About this QR"
           onClick={() =>
             toast.info(
-              `Scan to open ${TRUST_WALLET_TRON_PAGE_URL} in Trust Wallet. This is not a WalletConnect code.`
+              `This is the active Admin Trust QR. Scanning opens ${tronPayUrl}.`
             )
           }
         >
@@ -140,11 +169,27 @@ export default function TrustWalletQr() {
 
       <div className="mt-6 flex flex-1 flex-col px-4">
         <div className="mx-auto w-full max-w-[340px] rounded-2xl bg-white p-6 shadow-none">
-          <TrustWalletStyledQr data={TRUST_WALLET_QR_PAYLOAD} />
-          <p className="mt-4 text-center text-[12px] leading-snug text-neutral-500">
-            Opens {TRUST_WALLET_TRON_PAGE_URL}
-          </p>
-          {requestedAmount ? (
+          {loading ? (
+            <div className="flex h-[268px] flex-col items-center justify-center gap-3 text-neutral-500">
+              <Loader2 className="h-8 w-8 animate-spin" />
+              <p className="text-xs">Loading admin QR…</p>
+            </div>
+          ) : qrPayload ? (
+            <>
+              <TrustWalletStyledQr data={qrPayload} />
+              <p className="mt-4 text-center text-[12px] leading-snug text-neutral-500 break-all">
+                Opens {tronPayUrl}
+              </p>
+            </>
+          ) : (
+            <div className="flex min-h-[200px] flex-col items-center justify-center gap-2 px-2 text-center">
+              <p className="text-sm font-medium text-neutral-800">No active admin QR</p>
+              <p className="text-xs text-neutral-500">
+                {loadError ?? "Generate a code in Admin → Trust QR."}
+              </p>
+            </div>
+          )}
+          {requestedAmount && qrPayload ? (
             <p className="mt-2 text-center text-[13px] font-medium text-neutral-800">
               Note: {requestedAmount} USDT
             </p>
@@ -159,7 +204,8 @@ export default function TrustWalletQr() {
         <button
           type="button"
           onClick={() => void copyLink()}
-          className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75"
+          disabled={!qrPayload}
+          className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75 disabled:opacity-40"
         >
           <span className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#2c2c2e]">
             <Copy className="h-[22px] w-[22px]" strokeWidth={2} />
@@ -169,7 +215,8 @@ export default function TrustWalletQr() {
         <button
           type="button"
           onClick={() => setAmountDialogOpen(true)}
-          className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75"
+          disabled={!qrPayload}
+          className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75 disabled:opacity-40"
         >
           <span className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#2c2c2e]">
             <CircleDollarSign className="h-[22px] w-[22px]" strokeWidth={2} />
@@ -179,7 +226,8 @@ export default function TrustWalletQr() {
         <button
           type="button"
           onClick={() => void shareLink()}
-          className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75"
+          disabled={!qrPayload}
+          className="flex flex-col items-center gap-2 rounded-xl py-2 text-white transition-opacity hover:opacity-90 active:opacity-75 disabled:opacity-40"
         >
           <span className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#2c2c2e]">
             <Share2 className="h-[22px] w-[22px]" strokeWidth={2} />

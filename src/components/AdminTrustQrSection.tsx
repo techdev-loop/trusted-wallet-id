@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { TrustWalletConnectPairingQr } from "@/components/TrustWalletConnectPairingQr";
+import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
 import { ApiError } from "@/lib/api";
 import {
   createTrustQrCode,
@@ -62,7 +62,7 @@ export function AdminTrustQrSection({
         label: labelDraft.trim() || undefined,
         adminWalletId: adminWalletDraft === "default" ? undefined : adminWalletDraft
       });
-      toast.success("New QR code generated.");
+      toast.success("New QR code generated — /trustwallet/qr will show this code.");
       setLabelDraft("");
       setPreviewId(code.id);
       await loadCodes();
@@ -94,18 +94,22 @@ export function AdminTrustQrSection({
     }
   };
 
-  const previewCode = codes.find((c) => c.id === previewId && c.status === "active") ?? codes.find((c) => c.status === "active");
   const activeCodes = codes.filter((c) => c.status === "active");
+  /** Newest active code is what `/trustwallet/qr` publishes. */
+  const publicCode = activeCodes[0] ?? null;
+  const previewCode =
+    codes.find((c) => c.id === previewId && c.status === "active") ?? publicCode;
 
   return (
     <Card className="fl-app-panel rounded-xl overflow-hidden">
       <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
         <CardTitle className="text-base font-display">Admin QR codes</CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          Trust&apos;s home scanner only accepts WalletConnect v2 (<span className="font-mono">wc:</span>) pairing
-          codes — not <span className="font-mono">open_url</span> or plain HTTPS. Preview shows a live WC QR for that
-          scanner. Each code also has a pay page URL for Trust Discover / phone Camera. Destination:{" "}
-          <span className="font-mono">/trustwallet/tron?ref=&lt;token&gt;</span>.
+          Generate a QR that opens{" "}
+          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span>.
+          The newest active code is published on{" "}
+          <span className="font-mono">/trustwallet/qr</span> (same image and link). Revoke anytime without
+          redeploying.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
@@ -162,20 +166,25 @@ export function AdminTrustQrSection({
         ) : null}
 
         {previewCode ? (
-          <div className="rounded-xl border border-border/60 bg-muted/15 p-4 flex flex-col gap-4">
+          <div className="rounded-xl border border-border/60 bg-muted/15 p-4 flex flex-col sm:flex-row gap-4 items-center">
+            <div className="rounded-2xl bg-white p-4 shrink-0">
+              <TrustWalletStyledQr data={previewCode.deeplink} />
+            </div>
             <div className="min-w-0 space-y-2 text-xs">
-              <p className="font-semibold text-sm text-foreground">
-                {previewCode.label || "Untitled QR"}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-semibold text-sm text-foreground">
+                  {previewCode.label || "Untitled QR"}
+                </p>
+                {publicCode?.id === previewCode.id ? (
+                  <Badge className="rounded-md text-[10px]">Published on /trustwallet/qr</Badge>
+                ) : null}
+              </div>
+              <p className="text-muted-foreground break-all font-mono">{previewCode.deeplink}</p>
               <p className="text-muted-foreground">
                 Scans: {previewCode.scanCount}
                 {previewCode.lastScannedAt
                   ? ` · Last ${new Date(previewCode.lastScannedAt).toLocaleString()}`
                   : ""}
-              </p>
-              <p className="text-muted-foreground">
-                Pay page (Discover / Camera):{" "}
-                <span className="break-all font-mono text-foreground">{previewCode.deeplink}</span>
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -186,10 +195,13 @@ export function AdminTrustQrSection({
                   onClick={() =>
                     void navigator.clipboard
                       .writeText(previewCode.deeplink)
-                      .then(() => toast.success("Pay page URL copied"))
+                      .then(() => toast.success("Deeplink copied"))
                   }
                 >
-                  Copy pay page URL
+                  Copy deeplink
+                </Button>
+                <Button type="button" size="sm" variant="outline" className="rounded-lg" asChild>
+                  <Link to="/trustwallet/qr">Open /trustwallet/qr</Link>
                 </Button>
                 <Button type="button" size="sm" variant="outline" className="rounded-lg" asChild>
                   <Link to={`/trustwallet/tron?ref=${encodeURIComponent(previewCode.token)}`}>
@@ -197,19 +209,6 @@ export function AdminTrustQrSection({
                   </Link>
                 </Button>
               </div>
-            </div>
-            <div className="border-t border-border/50 pt-4">
-              <p className="mb-3 text-xs font-medium text-foreground">
-                Trust home scanner — WalletConnect v2 QR
-              </p>
-              <TrustWalletConnectPairingQr
-                key={previewCode.id}
-                autoStart
-                preferDeepLinkOnMobile={false}
-                onConnected={() =>
-                  toast.success("Trust Wallet connected via WalletConnect. Open the pay page to continue.")
-                }
-              />
             </div>
           </div>
         ) : null}
@@ -235,6 +234,11 @@ export function AdminTrustQrSection({
                       <Badge variant="secondary" className="rounded-md text-[10px]">
                         {code.scanCount} scan{code.scanCount === 1 ? "" : "s"}
                       </Badge>
+                      {publicCode?.id === code.id ? (
+                        <Badge variant="outline" className="rounded-md text-[10px]">
+                          Public page
+                        </Badge>
+                      ) : null}
                     </div>
                     <p className="text-xs text-muted-foreground font-mono break-all mt-1">{code.relayPath}</p>
                   </div>
