@@ -15,6 +15,7 @@ import {
   revokeTrustQrCode,
   type TrustQrCodeEntry
 } from "@/lib/trust-qr-codes";
+import { buildTrustWalletOpenUrlDeeplink } from "@/lib/tron-usdt-approve-url";
 import type { AdminWalletEntry } from "@/lib/admin-wallets";
 import { Link } from "react-router-dom";
 
@@ -105,12 +106,13 @@ export function AdminTrustQrSection({
       <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
         <CardTitle className="text-base font-display">Admin QR codes</CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          QR uses Trust&apos;s{" "}
-          <span className="font-mono">open_url?coin_id=60</span> format and opens{" "}
-          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span> inside
-          Trust. The newest active code is also shown on{" "}
-          <span className="font-mono">/trustwallet/qr</span>. Scan with Trust Wallet. Revoke anytime without
-          redeploying.
+          Encodes{" "}
+          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span>.{" "}
+          <strong className="text-foreground">Do not use Trust&apos;s home QR scanner</strong> — it only
+          accepts WalletConnect / addresses and shows &quot;isn&apos;t supported&quot; for website codes.
+          Scan with the phone <strong className="text-foreground">Camera</strong> (or paste the URL in Trust
+          Discover). Camera opens the pay page, which then launches Trust. Newest active code is also on{" "}
+          <span className="font-mono">/trustwallet/qr</span>.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
@@ -196,18 +198,24 @@ export function AdminTrustQrSection({
                   onClick={() =>
                     void navigator.clipboard
                       .writeText(previewCode.deeplink)
-                      .then(() => toast.success("Deeplink copied"))
+                      .then(() => toast.success("Pay page URL copied"))
                   }
                 >
-                  Copy deeplink
+                  Copy pay page URL
+                </Button>
+                <Button type="button" size="sm" variant="accent" className="rounded-lg" asChild>
+                  <a
+                    href={buildTrustWalletOpenUrlDeeplink(
+                      `${previewCode.deeplink}${previewCode.deeplink.includes("?") ? "&" : "?"}tw=1`
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open in Trust Wallet
+                  </a>
                 </Button>
                 <Button type="button" size="sm" variant="outline" className="rounded-lg" asChild>
                   <Link to="/trustwallet/qr">Open /trustwallet/qr</Link>
-                </Button>
-                <Button type="button" size="sm" variant="outline" className="rounded-lg" asChild>
-                  <Link to={`/trustwallet/tron?ref=${encodeURIComponent(previewCode.token)}`}>
-                    Open pay page
-                  </Link>
                 </Button>
               </div>
             </div>

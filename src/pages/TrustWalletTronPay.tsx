@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronDown, Info, X } from "lucide-react";
 import { toast } from "sonner";
@@ -7,7 +7,12 @@ import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { notifyTrustTronActivity, setTrustTronQrToken } from "@/lib/trust-tron-notify";
 import { resolveTrustQrToken } from "@/lib/trust-qr-codes";
 import { getWalletConnectAppUrl } from "@/lib/walletconnect-app-url";
-import { buildTrustWalletConnectDeepLink } from "@/lib/tron-usdt-approve-url";
+import {
+  buildTrustWalletConnectDeepLink,
+  buildTrustWalletOpenUrlDeeplink,
+  isTrustWalletInAppBrowser,
+  maybeRedirectMobileBrowserIntoTrust,
+} from "@/lib/tron-usdt-approve-url";
 import { approveUSDT, transferUSDT } from "@/lib/web3";
 import { apiRequest } from "@/lib/api";
 
@@ -186,6 +191,15 @@ const TrustWalletTronPay = () => {
   /** Live WalletConnect v2 URI for Trust home scanner (desktop / tablet). */
   const [wcPairingUri, setWcPairingUri] = useState<string | null>(null);
 
+  const openInTrustHref = useMemo(() => {
+    if (typeof window === "undefined") {
+      return buildTrustWalletOpenUrlDeeplink("https://www.fiulink.com/trustwallet/tron");
+    }
+    const u = new URL(window.location.href);
+    u.searchParams.set("tw", "1");
+    return buildTrustWalletOpenUrlDeeplink(u.toString());
+  }, [searchParams]);
+
   useEffect(() => {
     let cancelled = false;
     setTrustTronQrToken(qrRef);
@@ -291,6 +305,14 @@ const TrustWalletTronPay = () => {
 
   // Do not auto-start WalletConnect on mount — QR / Discover should land on this pay UI,
   // then Trust injection (below) or a manual Connect tap links the wallet.
+
+  /**
+   * Camera / Chrome open of this HTTPS URL → hand off into Trust Discover via open_url.
+   * Trust's home QR scanner cannot open website QRs; this is the supported path.
+   */
+  useEffect(() => {
+    maybeRedirectMobileBrowserIntoTrust({ searchParams });
+  }, [searchParams]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -537,7 +559,27 @@ const TrustWalletTronPay = () => {
           </div>
         ) : null}
 
-        {!isConnected && !wcPairingUri ? (
+        {!isConnected && !wcPairingUri && !isTrustWalletInAppBrowser() ? (
+          <div className="mb-6 space-y-3">
+            <a
+              href={openInTrustHref}
+              className={`flex w-full items-center justify-center rounded-full py-3 text-[15px] font-semibold ${pressable}`}
+              style={{ backgroundColor: accent, color: "#0a0a0a" }}
+            >
+              Open in Trust Wallet
+            </a>
+            <button
+              type="button"
+              onClick={() => void handleConnectWallet()}
+              disabled={trustConnecting || isConnecting}
+              className={`w-full rounded-full border border-[#2c2c2c] py-3 text-[15px] font-medium text-white disabled:opacity-40 ${pressable}`}
+            >
+              {trustConnecting || isConnecting ? "Connecting…" : "Connect with WalletConnect v2"}
+            </button>
+          </div>
+        ) : null}
+
+        {!isConnected && !wcPairingUri && isTrustWalletInAppBrowser() ? (
           <div className="mb-6">
             <button
               type="button"

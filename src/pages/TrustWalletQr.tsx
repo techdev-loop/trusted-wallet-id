@@ -149,7 +149,7 @@ export default function TrustWalletQr() {
           aria-label="About this QR"
           onClick={() =>
             toast.info(
-              `Admin Trust QR (open_url). Scanning in Trust opens ${tronPayUrl}.`
+              `Scan with your phone Camera (not Trust home scanner). Opens ${tronPayUrl}, then hands off into Trust.`
             )
           }
         >
@@ -178,7 +178,10 @@ export default function TrustWalletQr() {
             <>
               <TrustWalletStyledQr data={qrPayload} />
               <p className="mt-4 text-center text-[12px] leading-snug text-neutral-500 break-all">
-                Trust open_url → {tronPayUrl}
+                Scan with Camera → {tronPayUrl}
+              </p>
+              <p className="mt-1 text-center text-[11px] text-neutral-400">
+                Trust home scanner cannot open website QRs
               </p>
             </>
           ) : (

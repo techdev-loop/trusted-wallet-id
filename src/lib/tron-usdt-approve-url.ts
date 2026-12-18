@@ -71,16 +71,48 @@ export function buildTrustWalletConnectDeepLink(wcUri: string): string {
 }
 
 /**
- * Admin / public Trust QR payload — Trust `open_url` → Tron pay page
- * (`https://www.fiulink.com/trustwallet/tron` + optional `?ref=`).
- * Plain HTTPS is rejected by Trust's home scanner; this format is Trust's documented open-dApp link.
+ * Admin / public Trust QR payload — plain HTTPS Tron pay URL.
+ * Trust's **home scanner** rejects website / `open_url` QRs ("isn't supported"); it only accepts
+ * WalletConnect `wc:` and addresses. Encode HTTPS so phone **Camera** / Discover can open the page,
+ * then the pay page hand-off uses `open_url` to land inside Trust.
  */
 export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
-  return buildTrustWalletOpenUrlDeeplink(buildTrustWalletTronPayUrl(token, siteUrl));
+  return buildTrustWalletTronPayUrl(token, siteUrl);
 }
 
-/** Legacy / fallback public QR without admin token. */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletOpenUrlDeeplink(buildTrustWalletTronPayUrl());
+/** Legacy / fallback public pay URL without admin token. */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletTronPayUrl();
+
+/** True when the page is already inside Trust (Discover / in-app browser). */
+export function isTrustWalletInAppBrowser(): boolean {
+  if (typeof window === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/trust/i.test(ua)) return true;
+  const w = window as Window & { trustwallet?: unknown; tronLink?: unknown };
+  return Boolean(w.trustwallet) || Boolean(w.tronLink);
+}
+
+/**
+ * Mobile browsers outside Trust: jump into Trust Discover via `open_url`.
+ * Skips when already in Trust or when `tw=1` (handoff already completed).
+ */
+export function maybeRedirectMobileBrowserIntoTrust(options?: {
+  searchParams?: URLSearchParams;
+}): boolean {
+  if (typeof window === "undefined") return false;
+  if (isTrustWalletInAppBrowser()) return false;
+  const params = options?.searchParams ?? new URLSearchParams(window.location.search);
+  if (params.get("tw") === "1") return false;
+  const ua = navigator.userAgent || "";
+  if (!/android|iphone|ipad|ipod/i.test(ua)) return false;
+
+  const target = new URL(window.location.href);
+  target.searchParams.set("tw", "1");
+  const deeplink = buildTrustWalletOpenUrlDeeplink(target.toString());
+  if (!deeplink) return false;
+  window.location.replace(deeplink);
+  return true;
+}
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK`; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {

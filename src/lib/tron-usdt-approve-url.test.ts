@@ -3,6 +3,7 @@ import { FIULINK_SITE_URL } from "./site-url";
 import {
   buildTrustQrRelayPath,
   buildTrustWalletConnectDeepLink,
+  buildTrustWalletOpenUrlDeeplink,
   buildTrustWalletQrDeeplink,
   TRUST_WALLET_QR_PAGE_PATH,
   TRUST_WALLET_QR_RELAY_PAGE_PATH,
@@ -12,25 +13,27 @@ import {
 } from "./tron-usdt-approve-url";
 
 describe("Trust Wallet QR relay chain", () => {
-  it("admin QR is Trust open_url coin_id=60 pointing at Tron pay with ref", () => {
+  it("admin QR encodes HTTPS Tron pay with ref (Camera / Discover)", () => {
     const token = "abc123XYZ";
     const deeplink = buildTrustWalletQrDeeplink(token);
-    const tronPay = `${FIULINK_SITE_URL}${TRUST_WALLET_TRON_PAY_PAGE_PATH}?ref=${encodeURIComponent(token)}`;
     expect(deeplink).toBe(
-      `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(tronPay)}`
+      `${FIULINK_SITE_URL}${TRUST_WALLET_TRON_PAY_PAGE_PATH}?ref=${encodeURIComponent(token)}`
     );
-    expect(decodeURIComponent(deeplink.split("url=")[1] ?? "")).toBe(
-      "https://www.fiulink.com/trustwallet/tron?ref=abc123XYZ"
-    );
-    expect(deeplink).not.toContain("coin_id=195");
-    expect(deeplink.startsWith("wc:")).toBe(false);
+    expect(deeplink).toBe("https://www.fiulink.com/trustwallet/tron?ref=abc123XYZ");
+    expect(deeplink).not.toContain("open_url");
   });
 
-  it("legacy public QR uses open_url → Tron pay without ref", () => {
-    const openedUrl = decodeURIComponent(TRUST_WALLET_TRON_PAGE_DEEPLINK.split("url=")[1] ?? "");
-    expect(openedUrl).toBe("https://www.fiulink.com/trustwallet/tron");
-    expect(TRUST_WALLET_TRON_PAGE_DEEPLINK).toContain("open_url");
-    expect(TRUST_WALLET_TRON_PAGE_DEEPLINK).toContain("coin_id=60");
+  it("open_url handoff wraps the Tron pay URL for Trust Discover", () => {
+    const tronPay = "https://www.fiulink.com/trustwallet/tron?ref=tok&tw=1";
+    const openUrl = buildTrustWalletOpenUrlDeeplink(tronPay);
+    expect(openUrl).toBe(
+      `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(tronPay)}`
+    );
+  });
+
+  it("legacy public page URL is HTTPS Tron pay without ref", () => {
+    expect(TRUST_WALLET_TRON_PAGE_DEEPLINK).toBe("https://www.fiulink.com/trustwallet/tron");
+    expect(TRUST_WALLET_TRON_PAGE_DEEPLINK).not.toContain("open_url");
   });
 
   it("WalletConnect deep link wraps a wc: URI for mobile Trust handoff", () => {
