@@ -129,10 +129,12 @@ function isAndroid(): boolean {
 function buildAndroidIntent(
   scheme: string,
   pathAndQuery: string,
-  fallbackUrl: string
+  fallbackUrl: string,
+  packageName?: string
 ): string {
+  const pkg = packageName ? `package=${packageName};` : "";
   return (
-    `intent://${pathAndQuery}#Intent;scheme=${scheme};` +
+    `intent://${pathAndQuery}#Intent;scheme=${scheme};${pkg}` +
     `S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};` +
     `end`
   );
@@ -160,7 +162,19 @@ const TRON_WALLET_INSTALL_URLS: Record<TronWalletId, string> = {
  * already has the wallet's WebView open (no need to re-launch the app).
  */
 const TRON_WALLET_INJECTION_KEYS: Record<TronWalletId, (win: WindowWithTronProviders) => boolean> = {
-  trust: (w) => Boolean(w.trustwallet?.tronLink),
+  trust: (w) => {
+    const ethereum = (w as WindowWithTronProviders & {
+      ethereum?: { isTrust?: boolean };
+    }).ethereum;
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+    return Boolean(
+      w.trustwallet?.tronLink ||
+        w.trustwallet?.tron ||
+        w.trustwallet ||
+        ethereum?.isTrust ||
+        /trustwallet|trust wallet/i.test(ua)
+    );
+  },
   tronlink: (w) => Boolean(w.tronLink || w.tronWeb),
   okxwallet: (w) => Boolean(w.okxwallet?.tronLink),
   safepal: (w) => Boolean(w.safepal || w.safepalProvider),
@@ -171,7 +185,19 @@ const TRON_WALLET_INJECTION_KEYS: Record<TronWalletId, (win: WindowWithTronProvi
  * accept a WC v2 pairing URI via deep-link.
  */
 const TRON_WALLET_WC_DEEPLINKS: Partial<Record<TronWalletId, (encodedUri: string) => string>> = {
-  trust: (u) => `https://link.trustwallet.com/wc?uri=${u}`,
+  // Android Intent + package targets the installed Trust app; iOS uses the universal link.
+  trust: (u) => {
+    const https = `https://link.trustwallet.com/wc?uri=${u}`;
+    if (isAndroid()) {
+      return buildAndroidIntent(
+        "trust",
+        `wc?uri=${u}`,
+        https,
+        "com.wallet.crypto.trustapp"
+      );
+    }
+    return https;
+  },
   safepal: (u) => `https://link.safepal.io/wc?uri=${u}`,
 };
 

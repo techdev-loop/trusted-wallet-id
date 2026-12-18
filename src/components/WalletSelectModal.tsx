@@ -53,7 +53,8 @@ const WALLET_OPTIONS: WalletOption[] = [
     id: "trust",
     name: "Trust Wallet",
     icon: "🛡️",
-    description: "Prefer Discover / in-app browser, or use WalletConnect v2 QR with Trust home scanner",
+    description:
+      "Mobile: Tap to open Trust and approve WalletConnect. Detection only appears inside Trust Discover — not in Chrome/Safari.",
     method: "injected",
     supportedChains: ["tron"],
     installUrl: "https://trustwallet.com/",
@@ -219,7 +220,7 @@ export function WalletSelectModal({
     }
   }, [open, selectedChain, availableWallets]);
 
-  const getWalletStatus = (wallet: WalletOption) => {
+  const getWalletStatus = (wallet: WalletOption): "installed" | "available" | "not-installed" => {
     if (wallet.id === "walletconnect") {
       return "installed";
     }
@@ -232,6 +233,21 @@ export function WalletSelectModal({
     if (isDetected) {
       return "installed";
     }
+
+    /**
+     * Mobile browsers cannot see that Trust/TronLink/etc are installed — providers
+     * only inject inside each wallet's Discover / dApp browser. Treat them as
+     * available so we don't show a misleading "Install" badge.
+     */
+    const mobileDeeplinkWallets = ["trust", "tronlink", "okxwallet", "safepal", "walletconnect"];
+    if (
+      isMobile &&
+      selectedChain === "tron" &&
+      mobileDeeplinkWallets.includes(wallet.id)
+    ) {
+      return "available";
+    }
+
     return "not-installed";
   };
 
@@ -319,7 +335,8 @@ export function WalletSelectModal({
           {availableWallets.map((wallet) => {
             const status = getWalletStatus(wallet);
             const isSelected = selectedWallet === wallet.id && isConnecting;
-            const isInstalled = status === "installed";
+            const isDetected = status === "installed";
+            const isAvailable = status === "available";
 
             return (
               <Button
@@ -334,10 +351,15 @@ export function WalletSelectModal({
                   <div className="flex-1 min-w-0 text-left">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold">{wallet.name}</span>
-                      {isInstalled && (
+                      {isDetected && (
                         <Badge variant="secondary" className="text-xs">
                           <CheckCircle2 className="w-3 h-3 mr-1" />
                           Detected
+                        </Badge>
+                      )}
+                      {isAvailable && (
+                        <Badge variant="secondary" className="text-xs">
+                          Tap to open
                         </Badge>
                       )}
                       {status === "not-installed" && wallet.installUrl && (
@@ -354,8 +376,6 @@ export function WalletSelectModal({
                     </div>
                     <p className="text-xs text-muted-foreground mt-1 whitespace-normal break-words leading-relaxed">
                       {(() => {
-                        const isMobile = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
-                        
                         // Show mobile-specific instructions for Tron wallets
                         if (
                           selectedChain === "tron" &&
@@ -364,8 +384,11 @@ export function WalletSelectModal({
                             wallet.id === "okxwallet" ||
                             wallet.id === "safepal")
                         ) {
-                          if (isMobile && !isInstalled) {
-                            return `Mobile: Open this page in ${wallet.name} app's browser tab`;
+                          if (isMobile && !isDetected) {
+                            if (wallet.id === "trust") {
+                              return "Tap to open Trust Wallet and approve. “Detected” only shows inside Trust Discover.";
+                            }
+                            return `Mobile: Tap to open ${wallet.name}, or open this page in its in-app browser`;
                           }
                         }
                         if (wallet.id === "walletconnect" && selectedChain === "tron") {
