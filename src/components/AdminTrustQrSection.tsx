@@ -101,10 +101,10 @@ export function AdminTrustQrSection({
       <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
         <CardTitle className="text-base font-display">Admin QR codes</CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          QR encodes{" "}
-          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span> (plain HTTPS —
-          Trust&apos;s home scanner rejects <span className="font-mono">open_url</span> deeplinks). Scan with Camera or
-          open Discover and paste the URL. Revoke anytime; generate a new code without redeploying.
+          QR uses Trust&apos;s supported{" "}
+          <span className="font-mono">open_url?coin_id=60</span> format and opens{" "}
+          <span className="font-mono">https://www.fiulink.com/trustwallet/tron?ref=&lt;token&gt;</span> inside Trust.
+          Scan with the Trust Wallet scanner. Revoke anytime; generate a new code without redeploying.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
@@ -181,9 +181,11 @@ export function AdminTrustQrSection({
                 size="sm"
                 variant="outline"
                 className="rounded-lg"
-                onClick={() => void navigator.clipboard.writeText(previewCode.deeplink).then(() => toast.success("URL copied"))}
+                onClick={() =>
+                  void navigator.clipboard.writeText(previewCode.deeplink).then(() => toast.success("Deeplink copied"))
+                }
               >
-                Copy URL
+                Copy deeplink
               </Button>
             </div>
           </div>

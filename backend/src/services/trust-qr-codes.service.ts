@@ -47,16 +47,17 @@ function generateToken(): string {
 }
 
 /**
- * Plain HTTPS scan target → Tron pay page.
- * Trust Wallet's home QR scanner rejects `link.trustwallet.com/open_url` ("QR code isn't supported"
- * after recent app updates). Encode a normal https URL so Camera / Discover / any QR reader works.
+ * Trust home QR scanner accepts documented `open_url` with coin_id=60 (ETH).
+ * coin_id=195 (Tron) and bare https URLs are rejected ("This QR code isn't supported").
+ * Destination URL is still the public Tron pay page.
  */
+const TRUST_WALLET_OPEN_URL_COIN_ID = 60;
 const TRUST_QR_TRON_PAY_PATH = "/trustwallet/tron";
 
 function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, siteUrl: string): TrustQrCodeListItem {
   const relayPath = `/trustwallet/qr/relay/${row.token}`;
-  const base = `${siteUrl.replace(/\/$/, "")}${TRUST_QR_TRON_PAY_PATH}`;
-  const deeplink = `${base}?ref=${encodeURIComponent(row.token)}`;
+  const tronPayUrl = `${siteUrl.replace(/\/$/, "")}${TRUST_QR_TRON_PAY_PATH}?ref=${encodeURIComponent(row.token)}`;
+  const deeplink = `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_OPEN_URL_COIN_ID}&url=${encodeURIComponent(tronPayUrl)}`;
   return {
     id: row.id,
     token: row.token,

@@ -1,10 +1,20 @@
 import { fetchChainPayDefaultRecipient } from "@/lib/chain-pay-settings";
 import { FIULINK_SITE_URL } from "@/lib/site-url";
 
-/** SLIP-44 coin type for Tron (Trust Wallet `open_url` / dApp browser). */
+/**
+ * SLIP-44 Tron. Use for Tron-injected dApp browser opens (`coin=` / `coin_id=195`).
+ * Do NOT use this alone on home-scanner QRs — Trust's scanner rejects unknown coin ids.
+ */
 export const TRUST_WALLET_TRON_COIN_ID = 195;
 
-/** Trust Wallet pay page path (final destination after QR relay hop). */
+/**
+ * Ethereum SLIP-44 — the only `coin_id` Trust documents for `open_url` and that the
+ * home QR scanner still accepts after 2025/2026 app updates (60 / 714 / 501).
+ * Destination URL can still be the Tron pay page; coin_id selects Trust's browser route.
+ */
+export const TRUST_WALLET_OPEN_URL_COIN_ID = 60;
+
+/** Trust Wallet pay page path (final destination after QR / open_url). */
 export const TRUST_WALLET_TRON_PAY_PAGE_PATH = "/trustwallet/tron";
 
 /** Public QR page — direct visits show the Receive UI. */
@@ -32,7 +42,7 @@ export function buildTrustQrRelayDestination(token?: string): string {
   return `${base}/`;
 }
 
-/** Canonical Tron pay page URL (scanner-safe HTTPS — no Trust `open_url` wrapper). */
+/** Canonical Tron pay page URL (`https://www.fiulink.com/trustwallet/tron`). */
 export function buildTrustWalletTronPayUrl(token?: string, siteUrl: string = FIULINK_SITE_URL): string {
   const base = `${siteUrl.replace(/\/$/, "")}${TRUST_WALLET_TRON_PAY_PAGE_PATH}`;
   if (token?.trim()) {
@@ -42,24 +52,23 @@ export function buildTrustWalletTronPayUrl(token?: string, siteUrl: string = FIU
 }
 
 /**
- * HTTPS URL encoded in admin / public Trust QRs.
- * Opens `https://www.fiulink.com/trustwallet/tron` (optional `?ref=` for admin attribution).
- * Do not wrap in `link.trustwallet.com/open_url` for QR payloads — Trust's home scanner
- * returns "This QR code isn't supported" for those deeplinks on recent app versions.
+ * Trust Wallet home-scanner / share deeplink.
+ * Format Trust still accepts: `link.trustwallet.com/open_url?coin_id=60&url=<tron pay URL>`.
+ * Destination is always `https://www.fiulink.com/trustwallet/tron` (+ optional `?ref=`).
  */
-export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
-  return buildTrustWalletTronPayUrl(token, siteUrl);
-}
-
-/** Optional: open a URL inside Trust's dApp browser when tapped from another mobile browser. */
 export function buildTrustWalletOpenUrlDeeplink(targetUrl: string = buildTrustWalletTronPayUrl()): string {
   const trimmed = targetUrl.trim();
   if (!trimmed) return "";
-  return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(trimmed)}`;
+  return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_OPEN_URL_COIN_ID}&url=${encodeURIComponent(trimmed)}`;
 }
 
-/** Public / legacy QR page value — plain HTTPS Tron pay (scanner-safe). */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletTronPayUrl();
+/** Admin / public QR payload — Trust `open_url` → Tron pay page. */
+export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
+  return buildTrustWalletOpenUrlDeeplink(buildTrustWalletTronPayUrl(token, siteUrl));
+}
+
+/** Public / legacy QR page value. */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = buildTrustWalletOpenUrlDeeplink(buildTrustWalletTronPayUrl());
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {
