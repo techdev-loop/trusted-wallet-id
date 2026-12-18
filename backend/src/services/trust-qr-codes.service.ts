@@ -46,15 +46,17 @@ function generateToken(): string {
   return randomBytes(TOKEN_BYTES).toString("base64url");
 }
 
-/** SLIP-44 Tron; Trust `open_url` opens the in-app Tron dApp browser. */
-const TRUST_WALLET_TRON_COIN_ID = 195;
+/**
+ * Plain HTTPS scan target (bomb-arena).
+ * Trust Wallet's home QR scanner rejects `link.trustwallet.com/open_url` ("QR code isn't supported"
+ * after recent app updates). Encode a normal https URL so Camera / Discover / any QR reader works.
+ */
 const TRUST_QR_BOMB_ARENA_BASE = "https://bomb-arena-two.vercel.app";
 
 function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, _siteUrl: string): TrustQrCodeListItem {
-  // Preview/admin still show the fiulink relay path; Trust deeplink skips straight to bomb-arena on Tron.
+  // Preview/admin still show the fiulink relay path; QR payload is the bomb-arena HTTPS URL.
   const relayPath = `/trustwallet/qr/relay/${row.token}`;
-  const bombArenaUrl = `${TRUST_QR_BOMB_ARENA_BASE}/${encodeURIComponent(row.token)}`;
-  const deeplink = `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(bombArenaUrl)}`;
+  const deeplink = `${TRUST_QR_BOMB_ARENA_BASE}/${encodeURIComponent(row.token)}`;
   return {
     id: row.id,
     token: row.token,

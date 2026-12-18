@@ -101,9 +101,10 @@ export function AdminTrustQrSection({
       <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 space-y-1">
         <CardTitle className="text-base font-display">Admin QR codes</CardTitle>
         <CardDescription className="text-xs leading-relaxed">
-          Each admin can generate unlimited fresh QRs. Scans use{" "}
-          <span className="font-mono">/trustwallet/qr/relay/&lt;token&gt;</span> → bomb-arena → Tron pay with
-          attribution. Revoke anytime; generate a new code without redeploying.
+          QR encodes a plain <span className="font-mono">https://bomb-arena-two.vercel.app/&lt;token&gt;</span>{" "}
+          URL (Trust&apos;s home scanner rejects <span className="font-mono">open_url</span> deeplinks). Scan with
+          the phone Camera, or open Discover in Trust and paste the URL. Revoke anytime; generate a new code without
+          redeploying.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
@@ -180,9 +181,9 @@ export function AdminTrustQrSection({
                 size="sm"
                 variant="outline"
                 className="rounded-lg"
-                onClick={() => void navigator.clipboard.writeText(previewCode.deeplink).then(() => toast.success("Deeplink copied"))}
+                onClick={() => void navigator.clipboard.writeText(previewCode.deeplink).then(() => toast.success("URL copied"))}
               >
-                Copy deeplink
+                Copy URL
               </Button>
             </div>
           </div>

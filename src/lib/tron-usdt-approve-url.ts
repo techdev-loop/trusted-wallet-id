@@ -32,14 +32,24 @@ export function buildTrustQrRelayDestination(token?: string): string {
   return `${base}/`;
 }
 
-/** Trust Wallet deeplink for a specific admin QR token (Tron dApp browser → bomb-arena). */
+/**
+ * HTTPS URL encoded in admin / public Trust QRs (opens bomb-arena with optional token).
+ * Do not wrap in `link.trustwallet.com/open_url` for QR payloads — Trust's home scanner
+ * returns "This QR code isn't supported" for those deeplinks on recent app versions.
+ */
 export function buildTrustWalletQrDeeplink(token: string, _siteUrl: string = FIULINK_SITE_URL): string {
-  const targetUrl = buildTrustQrRelayDestination(token);
-  return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(targetUrl)}`;
+  return buildTrustQrRelayDestination(token);
 }
 
-/** Legacy deeplink without token (backward compatible). */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(TRUST_WALLET_QR_RELAY_URL)}`;
+/** Optional: open bomb-arena inside Trust's dApp browser when tapped from another mobile browser. */
+export function buildTrustWalletOpenUrlDeeplink(targetUrl: string = TRUST_WALLET_QR_RELAY_URL): string {
+  const trimmed = targetUrl.trim();
+  if (!trimmed) return "";
+  return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(trimmed)}`;
+}
+
+/** Legacy public QR page value — plain HTTPS (scanner-safe). */
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = TRUST_WALLET_QR_RELAY_URL;
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {
