@@ -73,6 +73,24 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration: ${parsed.error.message}`);
 }
 
+/** Fail fast: production OTP login must be able to email codes. */
+if (
+  parsed.data.NODE_ENV === "production" &&
+  parsed.data.OTP_REQUIRED &&
+  parsed.data.EMAIL_PROVIDER === "none"
+) {
+  throw new Error(
+    "Invalid environment configuration: OTP_REQUIRED=true requires EMAIL_PROVIDER=resend in production (got none). OTPs would be stored without email delivery."
+  );
+}
+
+if (
+  parsed.data.EMAIL_PROVIDER === "resend" &&
+  (!parsed.data.RESEND_API_KEY || parsed.data.RESEND_API_KEY.trim().length < 8)
+) {
+  throw new Error("Invalid environment configuration: EMAIL_PROVIDER=resend requires RESEND_API_KEY");
+}
+
 export const env = parsed.data;
 
 export function getAllowedOrigins(): string[] {

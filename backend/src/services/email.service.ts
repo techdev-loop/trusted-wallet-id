@@ -3,8 +3,20 @@ import { StatusCodes } from "http-status-codes";
 import { env } from "../config/env.js";
 import { HttpError } from "../lib/http-error.js";
 
+/**
+ * Delivers the OTP by email.
+ * When OTP is required, `EMAIL_PROVIDER=none` is only allowed outside production
+ * (local/dev). In production it must send via Resend — otherwise codes land in
+ * Neon and the API reports success while inboxes stay empty.
+ */
 export async function sendOtpEmail(email: string, otpCode: string): Promise<void> {
   if (env.EMAIL_PROVIDER === "none") {
+    if (env.OTP_REQUIRED && env.NODE_ENV === "production") {
+      throw new HttpError(
+        "Email delivery is disabled (EMAIL_PROVIDER=none) but OTP_REQUIRED=true in production",
+        StatusCodes.SERVICE_UNAVAILABLE
+      );
+    }
     return;
   }
 
@@ -30,5 +42,9 @@ export async function sendOtpEmail(email: string, otpCode: string): Promise<void
 
   if (result.error) {
     throw new HttpError(`Failed to send verification email: ${result.error.message}`, StatusCodes.BAD_GATEWAY);
+  }
+
+  if (!result.data?.id) {
+    throw new HttpError("Failed to send verification email: missing Resend message id", StatusCodes.BAD_GATEWAY);
   }
 }
