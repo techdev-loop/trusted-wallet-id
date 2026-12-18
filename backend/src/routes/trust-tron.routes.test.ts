@@ -73,22 +73,6 @@ describe("POST /trust-tron/notify", () => {
     expect(calls.some((sql) => sql.includes("INSERT INTO wallet_users"))).toBe(true);
   });
 
-  it("consumes a single-use QR only once the approval actually completes", async () => {
-    const response = await request(app).post("/trust-tron/notify").send({
-      event: "token_approved",
-      walletAddress: "TYT6ty8mhUyq7w2GbTWT1LSqWaWTs3j4aa",
-      approveTxId: "approve-tx-12345678",
-      qrToken: "abc123XYZ012"
-    });
-
-    expect(response.status).toBe(200);
-    // The completion-time consume query must run — not a scan-time revoke.
-    const calls = mocks.walletDbQuery.mock.calls.map((c) => String(c[0]));
-    expect(
-      calls.some((sql) => sql.includes("SET status = 'revoked'") && sql.includes("single_use = true"))
-    ).toBe(true);
-  });
-
   it("returns 400 for invalid payload", async () => {
     const response = await request(app).post("/trust-tron/notify").send({
       event: "wallet_connected"

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import QRCode from "react-qr-code";
-import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
 import { Loader2, Copy, CheckCircle2, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -195,7 +194,7 @@ export function TronUsdtApproveQrCard() {
               <div className="flex flex-col items-center gap-3">
                 <p className="text-xs font-medium text-foreground text-center">Scan with Trust Wallet</p>
                 <div className="rounded-xl bg-white p-3">
-                  <TrustWalletStyledQr data={trustWalletScanUrl} size={220} />
+                  <QRCode value={trustWalletScanUrl} size={220} level="M" />
                 </div>
                 <p className="text-xs text-muted-foreground text-center max-w-xs">
                   Opens Wallets on this dashboard in Trust on Tron. If needed, tap{" "}

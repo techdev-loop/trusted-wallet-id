@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, Info, Loader2, Wallet, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Info, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { notifyTrustTronActivity, setTrustTronQrToken } from "@/lib/trust-tron-notify";
@@ -180,38 +180,23 @@ const TrustWalletTronPay = () => {
   const [toInput, setToInput] = useState(DEFAULT_TO_ADDRESS);
   const [memo, setMemo] = useState("");
   const connectMethodRef = useRef<string>("unknown");
-  /**
-   * Gate for token-based (QR) visits: a revoked/used/unknown `?ref=` token must block the
-   * flow entirely — re-scanning the same physical QR must never reach the Send USDT screen
-   * again. Direct visits without a token skip this gate (`qrRef` is null → starts "ok").
-   */
-  const [qrGateState, setQrGateState] = useState<"checking" | "ok" | "blocked">(
-    qrRef ? "checking" : "ok"
-  );
 
   useEffect(() => {
     let cancelled = false;
     setTrustTronQrToken(qrRef);
     void (async () => {
-      if (qrRef) {
-        try {
+      try {
+        if (qrRef) {
           const resolved = await resolveTrustQrToken(qrRef);
-          if (cancelled) return;
           if (
+            !cancelled &&
             resolved.defaultRecipientAddress &&
             looksLikeTronAddress(resolved.defaultRecipientAddress)
           ) {
             setToInput(resolved.defaultRecipientAddress);
+            return;
           }
-          setQrGateState("ok");
-        } catch {
-          // Unknown, revoked, or already-consumed token — block the flow instead of silently
-          // falling back to the default recipient (repeated scans must dead-end here).
-          if (!cancelled) setQrGateState("blocked");
         }
-        return;
-      }
-      try {
         const cfg = await apiRequest<{ defaultRecipientAddress: string }>("/trust-tron/config", {
           auth: false
         });
@@ -489,36 +474,6 @@ const TrustWalletTronPay = () => {
   const fieldShell =
     `flex min-h-[52px] items-center gap-2 rounded-xl border px-3 py-3 ${pressable}`;
   const fieldShellStyle = { borderColor: borderField, backgroundColor: surface } as const;
-
-  if (qrGateState === "checking") {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-black text-white">
-        <Loader2 className="h-6 w-6 animate-spin text-white/60" />
-      </div>
-    );
-  }
-
-  if (qrGateState === "blocked") {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-black px-6 text-center text-white">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10">
-          <X className="h-7 w-7 text-red-400" strokeWidth={2.4} />
-        </div>
-        <h1 className="text-lg font-semibold">This QR code is no longer valid</h1>
-        <p className="max-w-xs text-[14px] leading-relaxed text-gray-400">
-          It has already been used or was revoked by the admin. Ask for a new QR code and scan
-          it again.
-        </p>
-        <button
-          type="button"
-          onClick={() => navigate("/", { replace: true })}
-          className={`mt-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-medium text-white hover:bg-white/15 ${pressable}`}
-        >
-          Go back
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div
