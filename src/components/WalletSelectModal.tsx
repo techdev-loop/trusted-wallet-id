@@ -54,7 +54,7 @@ const WALLET_OPTIONS: WalletOption[] = [
     name: "Trust Wallet",
     icon: "🛡️",
     description:
-      "Mobile: Opens this page in Trust Discover, where the wallet can be detected and connected.",
+      "Mobile: Opens Trust via WalletConnect — approve in Trust, then return to this browser tab",
     method: "injected",
     supportedChains: ["tron"],
     installUrl: "https://trustwallet.com/",
@@ -387,7 +387,7 @@ export function WalletSelectModal({
                         ) {
                           if (isMobile && !isDetected) {
                             if (wallet.id === "trust") {
-                              return "Tap to open this page in Trust Discover, then connect again if prompted.";
+                              return "Tap to open Trust, approve WalletConnect, then return here. Stay on this browser tab.";
                             }
                             return `Mobile: Tap to open ${wallet.name}, or open this page in its in-app browser`;
                           }

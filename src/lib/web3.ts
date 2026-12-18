@@ -383,94 +383,24 @@ async function connectTronLinkMobile(): Promise<string> {
 async function createTronWalletConnectProvider(): Promise<string> {
   const rawProjectId = (import.meta as { env?: Record<string, string | undefined> }).env
     ?.VITE_WALLETCONNECT_PROJECT_ID;
-  const projectId = rawProjectId?.trim();
-  if (!projectId) {
+  if (!rawProjectId?.trim()) {
     throw new Error(
       "WalletConnect is not configured. Set VITE_WALLETCONNECT_PROJECT_ID to enable Tron wallet connections."
     );
   }
 
-  const { getWalletConnectAppUrl, getWalletConnectIconUrls } = await import(
-    "@/lib/walletconnect-app-url"
-  );
-  const appUrl = getWalletConnectAppUrl();
-  const isMobile =
-    typeof navigator !== "undefined" &&
-    /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || "");
-  const { WalletConnectAdapter } = await import("@tronweb3/tronwallet-adapter-walletconnect");
-  const { publishTronWalletConnectUri, clearTronWalletConnectUri } = await import(
-    "@/lib/tron-wc-pairing-uri"
-  );
-  const { buildTrustWalletConnectDeepLink } = await import("@/lib/tron-usdt-approve-url");
-
-  const buildAdapter = (network: string) =>
-    new WalletConnectAdapter({
-      network,
-      // Never spawn a second Reown AppKit — always connect with onUri below.
-      enableMobileDeepLink: false,
-      options: {
-        projectId,
-        metadata: {
-          name: "FIU ID",
-          description: "Web3 Identity Wallet Registry",
-          url: appUrl,
-          icons: getWalletConnectIconUrls(),
-          // `native` must be a custom URI scheme, not an https URL — some wallets
-          // reject metadata if it is. Use the full current URL for `universal` so
-          // the wallet bounces back to the exact page (e.g. /admin), not just root.
-          redirect: {
-            universal: typeof window !== "undefined" ? window.location.href : appUrl,
-          },
-        },
-      },
-    });
-
-  const onUri = (uri: string) => {
-    const published = publishTronWalletConnectUri(uri);
-    if (!published) return;
-    if (isMobile) {
-      const deepLink = buildTrustWalletConnectDeepLink(published);
-      if (deepLink) {
-        try {
-          window.location.assign(deepLink);
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-  };
-
-  let wcAdapter = buildAdapter("0x2b6653dc");
-  try {
-    await (wcAdapter as { connect: (opts?: { onUri?: (uri: string) => void }) => Promise<void> }).connect({
-      onUri,
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
-    // Some mobile wallets fail namespace parsing with "chains" on symbolic network names.
-    if (!message.includes("chains")) {
-      clearTronWalletConnectUri();
-      throw error;
-    }
-    wcAdapter = buildAdapter("0x2b6653dc");
-    await (wcAdapter as { connect: (opts?: { onUri?: (uri: string) => void }) => Promise<void> }).connect({
-      onUri,
-    });
-  } finally {
-    clearTronWalletConnectUri();
-  }
-
-  const address = wcAdapter.address;
-  if (!address) {
+  // Shared mobile-safe Tron WC path (requiredNamespaces, no second AppKit).
+  const { connectTronWalletConnectWithUri } = await import("@/lib/tron-walletconnect-mobile");
+  const session = await connectTronWalletConnectWithUri({ forceFresh: true, timeoutMs: 180_000 });
+  if (!session.address) {
     throw new Error("WalletConnect Tron connection succeeded but no wallet address was returned.");
   }
 
-  // Preserve adapter for Tron signing path in signTronMessage().
   if (typeof window !== "undefined") {
-    (window as unknown as { __tronWalletConnectWallet?: unknown }).__tronWalletConnectWallet = wcAdapter;
+    (window as unknown as { __tronWalletConnectWallet?: unknown }).__tronWalletConnectWallet = session;
   }
 
-  return address;
+  return session.address;
 }
 
 async function createWalletConnectProvider(chain: Chain): Promise<Eip1193Provider> {
