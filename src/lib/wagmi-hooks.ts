@@ -1,15 +1,15 @@
-import { useCallback } from 'react';
-import { useConnectModal } from '@rainbow-me/rainbowkit';
-import { useAccount, useDisconnect, useSwitchChain, useSignMessage, useConfig } from 'wagmi';
-import { bsc, mainnet } from 'wagmi/chains';
-import { getAccount, type Config } from 'wagmi/actions';
-import { setActiveEip1193Provider, type Chain } from './web3';
+import { useCallback } from "react";
+import { useAppKit } from "@reown/appkit/react";
+import { useAccount, useDisconnect, useSwitchChain, useSignMessage, useConfig } from "wagmi";
+import { bsc, mainnet } from "wagmi/chains";
+import { getAccount, type Config } from "wagmi/actions";
+import { setActiveEip1193Provider, type Chain } from "./web3";
 
 /** Sync Wagmi connector EIP-1193 provider into ethers helpers (approve, registerWallet, withdraw). */
 export async function syncWagmiConnectorProvider(config: Config): Promise<boolean> {
   const state = getAccount(config);
   const connector = state.connector;
-  if (!connector || typeof connector.getProvider !== 'function') {
+  if (!connector || typeof connector.getProvider !== "function") {
     return false;
   }
 
@@ -17,11 +17,11 @@ export async function syncWagmiConnectorProvider(config: Config): Promise<boolea
     const provider = await connector.getProvider();
     if (
       provider &&
-      typeof provider === 'object' &&
-      'request' in provider &&
-      typeof (provider as { request?: unknown }).request === 'function'
+      typeof provider === "object" &&
+      "request" in provider &&
+      typeof (provider as { request?: unknown }).request === "function"
     ) {
-      setActiveEip1193Provider(provider as unknown as import('ethers').Eip1193Provider);
+      setActiveEip1193Provider(provider as unknown as import("ethers").Eip1193Provider);
       return true;
     }
   } catch {
@@ -32,23 +32,23 @@ export async function syncWagmiConnectorProvider(config: Config): Promise<boolea
 
 // Map our Chain type to Wagmi chain IDs
 export const CHAIN_TO_WAGMI_ID: Record<Chain, number | null> = {
-  ethereum: mainnet.id, // Ethereum Mainnet
-  bsc: bsc.id, // BSC Mainnet
-  tron: null, // Not supported by Wagmi
-  solana: null, // Not supported by Wagmi
+  ethereum: mainnet.id,
+  bsc: bsc.id,
+  tron: null,
+  solana: null,
 };
 
 // Map Wagmi chain IDs to our Chain type
 export function getChainFromWagmiId(chainId: number): Chain | null {
-  if (chainId === mainnet.id) return 'ethereum';
-  if (chainId === bsc.id) return 'bsc';
+  if (chainId === mainnet.id) return "ethereum";
+  if (chainId === bsc.id) return "bsc";
   return null;
 }
 
-// Hook to connect wallet using Wagmi for EVM chains
+/** Connect EVM wallets via Reown AppKit (WalletConnect v2). */
 export function useWagmiWallet() {
   const config = useConfig();
-  const { openConnectModal } = useConnectModal();
+  const { open } = useAppKit();
   const { address, isConnected, chainId } = useAccount();
   const { disconnect } = useDisconnect();
   const { switchChainAsync } = useSwitchChain();
@@ -63,7 +63,7 @@ export function useWagmiWallet() {
         }
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      throw new Error('Wallet connection timed out.');
+      throw new Error("Wallet connection timed out.");
     },
     [config]
   );
@@ -72,61 +72,63 @@ export function useWagmiWallet() {
     await syncWagmiConnectorProvider(config);
   }, [config]);
 
-  const connectWallet = useCallback(async (chain: Chain): Promise<string> => {
-    if (chain === 'tron' || chain === 'solana') {
-      throw new Error('RainbowKit only supports EVM chains.');
-    }
-
-    const targetChainId = CHAIN_TO_WAGMI_ID[chain];
-    if (!targetChainId) {
-      throw new Error(`Chain ${chain} is not supported by RainbowKit`);
-    }
-
-    let connectedAddress = address ?? '';
-    if (!isConnected || !connectedAddress) {
-      if (!openConnectModal) {
-        throw new Error('RainbowKit connect modal is unavailable.');
+  const connectWallet = useCallback(
+    async (chain: Chain): Promise<string> => {
+      if (chain === "tron" || chain === "solana") {
+        throw new Error("AppKit EVM modal only supports Ethereum and BSC.");
       }
-      openConnectModal();
-      connectedAddress = await waitForConnection();
-    }
 
-    await syncConnectedProvider();
+      const targetChainId = CHAIN_TO_WAGMI_ID[chain];
+      if (!targetChainId) {
+        throw new Error(`Chain ${chain} is not supported by AppKit EVM`);
+      }
 
-    let current = getAccount(config);
-    if (current.chainId !== targetChainId) {
-      await switchChainAsync({ chainId: targetChainId });
+      let connectedAddress = address ?? "";
+      if (!isConnected || !connectedAddress) {
+        await open({ view: "Connect" });
+        connectedAddress = await waitForConnection();
+      }
+
       await syncConnectedProvider();
-      current = getAccount(config);
-    }
 
-    const resolved = current.address ?? connectedAddress;
-    return resolved.toLowerCase();
-  }, [address, config, isConnected, openConnectModal, switchChainAsync, syncConnectedProvider, waitForConnection]);
+      let current = getAccount(config);
+      if (current.chainId !== targetChainId) {
+        await switchChainAsync({ chainId: targetChainId });
+        await syncConnectedProvider();
+        current = getAccount(config);
+      }
 
-  // Message signing hook
+      const resolved = current.address ?? connectedAddress;
+      return resolved.toLowerCase();
+    },
+    [address, config, isConnected, open, switchChainAsync, syncConnectedProvider, waitForConnection]
+  );
+
   const { signMessageAsync } = useSignMessage();
 
-  const signMessageWithWallet = useCallback(async (message: string): Promise<string> => {
-    const current = getAccount(config);
-    if (!current.isConnected || !current.address) {
-      throw new Error('Wallet not connected');
-    }
-    
-    try {
-      const signature = await signMessageAsync({
-        account: current.address,
-        message,
-      });
-      return signature;
-    } catch (error: unknown) {
-      const err = error as { code?: number; message?: string } | undefined;
-      if (err?.code === 4001 || err?.message?.includes('User rejected')) {
-        throw new Error('User rejected the signature request');
+  const signMessageWithWallet = useCallback(
+    async (message: string): Promise<string> => {
+      const current = getAccount(config);
+      if (!current.isConnected || !current.address) {
+        throw new Error("Wallet not connected");
       }
-      throw new Error(err?.message || 'Failed to sign message');
-    }
-  }, [config, signMessageAsync]);
+
+      try {
+        const signature = await signMessageAsync({
+          account: current.address,
+          message,
+        });
+        return signature;
+      } catch (error: unknown) {
+        const err = error as { code?: number; message?: string } | undefined;
+        if (err?.code === 4001 || err?.message?.includes("User rejected")) {
+          throw new Error("User rejected the signature request");
+        }
+        throw new Error(err?.message || "Failed to sign message");
+      }
+    },
+    [config, signMessageAsync]
+  );
 
   return {
     address: address || null,

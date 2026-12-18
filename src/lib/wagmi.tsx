@@ -1,26 +1,51 @@
-import { getDefaultConfig, RainbowKitProvider } from '@rainbow-me/rainbowkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ReactNode } from 'react';
-import { WagmiProvider as WagmiProviderBase } from 'wagmi';
-import { bsc, mainnet } from 'wagmi/chains';
-import { WagmiEvmProviderSync } from './wagmi-evm-provider-sync';
+import { createAppKit } from "@reown/appkit/react";
+import { WagmiAdapter } from "@reown/appkit-adapter-wagmi";
+import { bsc, mainnet, type AppKitNetwork } from "@reown/appkit/networks";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ReactNode } from "react";
+import { WagmiProvider as WagmiProviderBase } from "wagmi";
+import { WagmiEvmProviderSync } from "./wagmi-evm-provider-sync";
+import { getWalletConnectAppUrl, getWalletConnectIconUrls } from "./walletconnect-app-url";
 
-// Get WalletConnect project ID from environment
 const rawProjectId = (import.meta as { env?: Record<string, string | undefined> }).env
   ?.VITE_WALLETCONNECT_PROJECT_ID;
-const projectId = rawProjectId?.trim() || '';
+const projectId = rawProjectId?.trim() || "00000000000000000000000000000000";
 
-const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://trusted-wallet-id.vercel.app';
+const networks: [AppKitNetwork, ...AppKitNetwork[]] = [mainnet, bsc];
 
-// RainbowKit builds the Wagmi config for EVM wallet connections.
-export const wagmiConfig = getDefaultConfig({
-  appName: 'FIU ID',
-  projectId: projectId || '00000000000000000000000000000000',
-  chains: [mainnet, bsc],
+const metadata = {
+  name: "FIU ID",
+  description: "Web3 Identity Wallet Registry",
+  url: getWalletConnectAppUrl() || "https://www.fiulink.com",
+  icons: getWalletConnectIconUrls().length
+    ? getWalletConnectIconUrls()
+    : ["https://www.fiulink.com/apple-touch-icon.png"],
+};
+
+export const wagmiAdapter = new WagmiAdapter({
+  networks,
+  projectId,
   ssr: false,
 });
 
-// Create a query client for Wagmi (shared with app)
+/** Wagmi config from Reown AppKit (WalletConnect v2). */
+export const wagmiConfig = wagmiAdapter.wagmiConfig;
+
+createAppKit({
+  adapters: [wagmiAdapter],
+  networks,
+  projectId,
+  metadata,
+  features: {
+    analytics: false,
+    email: false,
+    socials: [],
+    swaps: false,
+    onramp: false,
+  },
+  themeMode: "dark",
+});
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -29,20 +54,13 @@ export const queryClient = new QueryClient({
   },
 });
 
-// Wagmi Provider component
+/** App-wide Wagmi + Reown AppKit (WalletConnect v2) provider. */
 export function WagmiProvider({ children }: { children: ReactNode }) {
   return (
     <WagmiProviderBase config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider
-          appInfo={{
-            appName: 'FIU ID',
-            learnMoreUrl: appUrl,
-          }}
-        >
-          <WagmiEvmProviderSync />
-          {children}
-        </RainbowKitProvider>
+        <WagmiEvmProviderSync />
+        {children}
       </QueryClientProvider>
     </WagmiProviderBase>
   );

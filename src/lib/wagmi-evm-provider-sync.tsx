@@ -4,7 +4,7 @@ import { setActiveEip1193Provider } from './web3';
 import { syncWagmiConnectorProvider } from './wagmi-hooks';
 
 /**
- * Keeps ethers `getEthereumProvider()` aligned with the active RainbowKit/Wagmi connector.
+ * Keeps ethers `getEthereumProvider()` aligned with the active AppKit/Wagmi connector.
  * Without this, Pay/Approve can fall back to `window.ethereum` after reload or WC connect.
  */
 export function WagmiEvmProviderSync() {

@@ -34,9 +34,9 @@ interface WalletSelectModalProps {
 const WALLET_OPTIONS: WalletOption[] = [
   {
     id: "rainbowkit",
-    name: "RainbowKit",
-    icon: "🌈",
-    description: "Open RainbowKit to choose any EVM wallet (MetaMask, WalletConnect, Coinbase, etc.)",
+    name: "WalletConnect",
+    icon: "🔗",
+    description: "Reown AppKit (WalletConnect v2) — Trust, MetaMask, Coinbase, and more",
     method: "auto",
     supportedChains: ["ethereum", "bsc"],
   },
@@ -53,7 +53,7 @@ const WALLET_OPTIONS: WalletOption[] = [
     id: "trust",
     name: "Trust Wallet",
     icon: "🛡️",
-    description: "Open this page in Trust Wallet app browser to connect Tron wallet",
+    description: "Prefer Discover / in-app browser, or use WalletConnect v2 QR with Trust home scanner",
     method: "injected",
     supportedChains: ["tron"],
     installUrl: "https://trustwallet.com/",
@@ -96,9 +96,9 @@ const WALLET_OPTIONS: WalletOption[] = [
   },
   {
     id: "walletconnect",
-    name: "WalletConnect",
+    name: "WalletConnect (Tron)",
     icon: "🔗",
-    description: "Mobile: Tap to open Trust/other wallet app and approve connection",
+    description: "WalletConnect v2 QR — scan with Trust Wallet home scanner, or deep-link on mobile",
     method: "walletconnect",
     supportedChains: ["tron"],
   },

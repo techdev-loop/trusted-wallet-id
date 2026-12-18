@@ -70,7 +70,7 @@ describe("EVM/BSC/TRON workflow helpers", () => {
   });
 });
 
-describe("RainbowKit EVM prerequisites", () => {
+describe("Reown AppKit / WalletConnect v2 prerequisites", () => {
   it("requires non-placeholder WalletConnect project id in production builds", () => {
     const id = (import.meta as { env?: Record<string, string> }).env?.VITE_WALLETCONNECT_PROJECT_ID?.trim();
     // In CI/test env this may be empty; document expected production shape.

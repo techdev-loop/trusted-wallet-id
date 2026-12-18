@@ -546,7 +546,7 @@ const TrustWalletTronPay = () => {
               className={`w-full rounded-full py-3 text-[15px] font-semibold disabled:opacity-40 ${pressable}`}
               style={{ backgroundColor: accent, color: "#0a0a0a" }}
             >
-              {trustConnecting || isConnecting ? "Connecting…" : "Connect with Trust (WalletConnect)"}
+              {trustConnecting || isConnecting ? "Connecting…" : "Connect with WalletConnect v2"}
             </button>
           </div>
         ) : null}
