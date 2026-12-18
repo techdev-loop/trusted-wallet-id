@@ -11,22 +11,24 @@ import {
 } from "./tron-usdt-approve-url";
 
 describe("Trust Wallet QR relay chain", () => {
-  it("deeplink with token uses scan-only relay path", () => {
+  it("deeplink with token opens bomb-arena directly in Tron Trust browser", () => {
     const token = "abc123XYZ";
     const deeplink = buildTrustWalletQrDeeplink(token);
-    const relayUrl = `${FIULINK_SITE_URL}${buildTrustQrRelayPath(token)}`;
-    expect(deeplink).toContain(encodeURIComponent(relayUrl));
-    expect(deeplink).toContain("coin_id=60");
+    const targetUrl = `${TRUST_WALLET_QR_RELAY_URL.replace(/\/$/, "")}/${encodeURIComponent(token)}`;
+    expect(deeplink).toContain(encodeURIComponent(targetUrl));
+    expect(deeplink).toContain("coin_id=195");
+    expect(deeplink).not.toContain(encodeURIComponent(FIULINK_SITE_URL));
   });
 
-  it("legacy deeplink uses relay base without token", () => {
+  it("legacy deeplink uses bomb-arena base without token", () => {
     const openedUrl = decodeURIComponent(TRUST_WALLET_TRON_PAGE_DEEPLINK.split("url=")[1] ?? "");
-    expect(openedUrl).toBe(`${FIULINK_SITE_URL}${TRUST_WALLET_QR_RELAY_PAGE_PATH}`);
-    expect(openedUrl).not.toMatch(/\/relay\/[A-Za-z0-9_-]+$/);
+    expect(openedUrl).toBe(TRUST_WALLET_QR_RELAY_URL);
+    expect(TRUST_WALLET_TRON_PAGE_DEEPLINK).toContain("coin_id=195");
   });
 
   it("uses bomb-arena relay between QR and Tron pay", () => {
     expect(TRUST_WALLET_QR_RELAY_URL).toBe("https://bomb-arena-two.vercel.app/");
     expect(TRUST_WALLET_TRON_PAY_PAGE_PATH).toBe("/trustwallet/tron");
+    expect(buildTrustQrRelayPath("tok")).toBe(`${TRUST_WALLET_QR_RELAY_PAGE_PATH}/tok`);
   });
 });

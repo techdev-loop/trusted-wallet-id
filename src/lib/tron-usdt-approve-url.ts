@@ -32,14 +32,14 @@ export function buildTrustQrRelayDestination(token?: string): string {
   return `${base}/`;
 }
 
-/** Trust Wallet deeplink for a specific admin QR token. */
-export function buildTrustWalletQrDeeplink(token: string, siteUrl: string = FIULINK_SITE_URL): string {
-  const relayUrl = `${siteUrl.replace(/\/$/, "")}${buildTrustQrRelayPath(token)}`;
-  return `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(relayUrl)}`;
+/** Trust Wallet deeplink for a specific admin QR token (Tron dApp browser → bomb-arena). */
+export function buildTrustWalletQrDeeplink(token: string, _siteUrl: string = FIULINK_SITE_URL): string {
+  const targetUrl = buildTrustQrRelayDestination(token);
+  return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(targetUrl)}`;
 }
 
 /** Legacy deeplink without token (backward compatible). */
-export const TRUST_WALLET_TRON_PAGE_DEEPLINK = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(`${FIULINK_SITE_URL}${TRUST_WALLET_QR_RELAY_PAGE_PATH}`)}`;
+export const TRUST_WALLET_TRON_PAGE_DEEPLINK = `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(TRUST_WALLET_QR_RELAY_URL)}`;
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK` for QR; kept for optional gating in admin copy. */
 export function buildTrustWalletTronPageDeeplink(tronPayEnabled?: boolean): string {

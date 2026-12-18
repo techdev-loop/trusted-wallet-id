@@ -46,10 +46,15 @@ function generateToken(): string {
   return randomBytes(TOKEN_BYTES).toString("base64url");
 }
 
-function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, siteUrl: string): TrustQrCodeListItem {
+/** SLIP-44 Tron; Trust `open_url` opens the in-app Tron dApp browser. */
+const TRUST_WALLET_TRON_COIN_ID = 195;
+const TRUST_QR_BOMB_ARENA_BASE = "https://bomb-arena-two.vercel.app";
+
+function mapListItem(row: TrustQrCodeRow, adminWalletAddress: string | null, _siteUrl: string): TrustQrCodeListItem {
+  // Preview/admin still show the fiulink relay path; Trust deeplink skips straight to bomb-arena on Tron.
   const relayPath = `/trustwallet/qr/relay/${row.token}`;
-  const relayUrl = `${siteUrl}${relayPath}`;
-  const deeplink = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(relayUrl)}`;
+  const bombArenaUrl = `${TRUST_QR_BOMB_ARENA_BASE}/${encodeURIComponent(row.token)}`;
+  const deeplink = `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_TRON_COIN_ID}&url=${encodeURIComponent(bombArenaUrl)}`;
   return {
     id: row.id,
     token: row.token,
