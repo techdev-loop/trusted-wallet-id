@@ -696,16 +696,38 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
         // so signing later fails with "Tron wallet not found".
         if (hasPersistedWalletConnectSession()) {
           addTronDebug('autoConnect:wc-restore:detected');
+          let wcAdapter: TronWalletAdapter | null = null;
           try {
-            const wcAdapter = createTronWalletConnectAdapter('0x2b6653dc');
-            // Allow the adapter's SignClient to hydrate cached sessions from
-            // storage. We deliberately do NOT call connect() here because that
-            // would trigger a fresh pairing UI if no session is restorable.
-            await new Promise((resolve) => setTimeout(resolve, 250));
-            const restoredAddress = wcAdapter.address;
-            if (restoredAddress) {
+            wcAdapter = createTronWalletConnectAdapter('0x2b6653dc');
+            // connect({ onUri }) reuses an existing session without AppKit.
+            // If storage has junk and a NEW pairing URI is emitted, abort — we
+            // only want silent restore on mount, never a surprise QR/deep-link.
+            let pairingUriSeen = false;
+            const restorePromise = (wcAdapter as {
+              connect: (opts?: { onUri?: (uri: string) => void }) => Promise<void>;
+            }).connect({
+              onUri: () => {
+                pairingUriSeen = true;
+              },
+            });
+            await Promise.race([
+              restorePromise,
+              sleep(2500).then(() => {
+                if (!wcAdapter?.address) {
+                  throw new Error('wc-restore-timeout');
+                }
+              }),
+            ]);
+            if (pairingUriSeen) {
+              try {
+                await wcAdapter.disconnect();
+              } catch {
+                /* ignore */
+              }
+              addTronDebug('autoConnect:wc-restore:new-pairing-aborted');
+            } else if (wcAdapter.address) {
               setAdapter(wcAdapter);
-              setAddress(restoredAddress);
+              setAddress(wcAdapter.address);
               setConnectedAdapterType('walletconnect');
               addTronDebug('autoConnect:wc-restore:ok');
             } else {
@@ -714,6 +736,13 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
           } catch (err) {
             console.debug('[tron.autoConnect] WalletConnect restore failed:', err);
             addTronDebug('autoConnect:wc-restore:fail');
+            if (wcAdapter) {
+              try {
+                await wcAdapter.disconnect();
+              } catch {
+                /* ignore */
+              }
+            }
           }
         }
       }

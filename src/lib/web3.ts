@@ -304,6 +304,16 @@ async function sendTronSmartContractTransaction(
     fromAddress: wcAddress,
   });
   const signingPromise = wcAdapter.signTransaction(tx.transaction);
+  // Nudge mobile wallets to the WC approval surface (session request is easy to miss).
+  try {
+    const { openTronWalletWcView } = await import("@/lib/tron-wallet-deeplinks");
+    const sessionWalletId = win.__tronSessionWalletId as string | null | undefined;
+    if (sessionWalletId === "trust" || sessionWalletId === "safepal") {
+      openTronWalletWcView(sessionWalletId);
+    }
+  } catch {
+    /* best-effort deep-link only */
+  }
   const timeoutPromise = new Promise<never>((_, reject) => {
     setTimeout(() => {
       reject(

@@ -13,7 +13,7 @@ import {
   resolveTronUsdtApprovalSpender,
 } from "@/lib/tron-usdt-approve-url";
 import { getTronProviderDebugSnapshot, useTronWallet } from "@/lib/tronwallet-adapter";
-import { resolveTronWalletAdapterFromModalId } from "@/lib/tron-wallet-modal-map";
+import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 import { recordWalletApproval } from "@/lib/wallet-approval";
 import { notifyTrustTronActivity } from "@/lib/trust-tron-notify";
 
@@ -102,12 +102,15 @@ export function TronUsdtApproveQrCard() {
     };
   }, [openedForTronUsdtQr, spender]);
 
-  const handleConnectTron = async (method: WalletConnectionMethod, walletId?: string) => {
+  const handleConnectTron = async (_method: WalletConnectionMethod, walletId?: string) => {
     setWalletModalOpen(false);
     setConnecting(true);
     try {
-      const adapter = resolveTronWalletAdapterFromModalId(walletId);
-      await tronWallet.connect(adapter ?? "auto");
+      const result = await connectAdminTronWallet(tronWallet, walletId);
+      if (result.status === "navigated-away") {
+        toast.info("Opening wallet app… Continue inside the wallet browser if prompted.");
+        return;
+      }
       toast.success("Tron wallet linked.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to link Tron wallet";
