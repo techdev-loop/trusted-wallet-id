@@ -85,8 +85,10 @@ interface WindowWithTronProviders {
  * home screen — `signTransaction` itself does NOT auto-deep-link.
  */
 const TRON_WALLET_WC_VIEW_URLS: Partial<Record<TronWalletId, string>> = {
-  trust: "https://link.trustwallet.com/wc",
-  safepal: "https://link.safepal.io/wc",
+  // Native scheme keeps the dApp tab in place. HTTPS universal links currently
+  // bounce recent Trust builds to trustwallet.com.
+  trust: "trust://wc",
+  safepal: "safepalwallet://wc",
 };
 
 function getTronWindow(): WindowWithTronProviders | null {
@@ -185,10 +187,9 @@ const TRON_WALLET_INJECTION_KEYS: Record<TronWalletId, (win: WindowWithTronProvi
  * accept a WC v2 pairing URI via deep-link.
  */
 const TRON_WALLET_WC_DEEPLINKS: Partial<Record<TronWalletId, (encodedUri: string) => string>> = {
-  // Prefer HTTPS universal links on Android too — Intent URLs often mangle
-  // already-encoded `wc:` payloads and Trust never receives the pairing URI.
-  trust: (u) => `https://link.trustwallet.com/wc?uri=${u}`,
-  safepal: (u) => `https://link.safepal.io/wc?uri=${u}`,
+  // Native schemes only. HTTPS Trust links currently open trustwallet.com.
+  trust: (u) => `trust://wc?uri=${u}`,
+  safepal: (u) => `safepalwallet://wc?uri=${u}`,
 };
 
 /**
@@ -376,7 +377,7 @@ export function openTronWalletForWalletConnect(walletId: TronWalletId, uri: unkn
   if (typeof window === "undefined") return false;
 
   if (!safeNavigate(deepLink)) return false;
-  scheduleInstallFallback(walletId, deepLink);
+  // Do not bounce to trustwallet.com if the native WC scheme does not take over.
   return true;
 }
 
@@ -394,11 +395,9 @@ export function installTronWalletConnectRedirect(walletId: TronWalletId): TronWa
   const win = getTronWindow();
 
   if (win) {
-    win[TRON_WC_ON_URI_KEY] = (uri: unknown) => {
-      if (navigatedRef.current) return;
-      if (openTronWalletForWalletConnect(walletId, uri)) {
-        navigatedRef.current = true;
-      }
+    win[TRON_WC_ON_URI_KEY] = (_uri: unknown) => {
+      // Standard WalletConnect: keep the dApp tab and show the pairing QR.
+      // Do not navigate to Trust HTTPS links — recent Trust builds land on trustwallet.com.
     };
     // Remember which WC-backed wallet the user picked so later signing flows
     // (in web3.ts) can deep-link the user to the right wallet's WC view.
@@ -493,26 +492,34 @@ export function resolveTronConnectStrategy(
   if (!isMobileBrowser()) return fallback;
 
   /**
-   * Generic "WalletConnect" picker entry — real WC pairing via onUri (QR / deep-link).
-   * Never route this through AppKit; the Tron adapter must receive onUri.
+   * Standard WalletConnect on mobile: pair in-page and show the `wc:` QR.
+   * Trust's updated app accepts that QR / native `trust://wc` handoff.
+   * Never auto-open `link.trustwallet.com` — it currently redirects to trustwallet.com.
    */
   if (walletId === "walletconnect") {
-    return { mode: "wc-redirect", walletId: "trust", adapterType: "walletconnect" };
+    if (
+      isTronWalletInjected("trust") ||
+      isTronWalletInjected("tronlink") ||
+      isTronWalletInjected("okxwallet") ||
+      isTronWalletInjected("safepal")
+    ) {
+      return fallback;
+    }
+    return { mode: "direct", adapterType: "walletconnect" };
+  }
+
+  if (walletId === "trust" || walletId === "safepal") {
+    if (isKnownTronWalletId(walletId) && isTronWalletInjected(walletId)) {
+      return fallback;
+    }
+    return { mode: "direct", adapterType: "walletconnect" };
   }
 
   if (!isKnownTronWalletId(walletId)) return fallback;
   if (isTronWalletInjected(walletId)) return fallback;
 
-  // Prefer WalletConnect for Trust on mobile (Chrome → Trust approval → back).
-  if (walletId === "trust" && TRON_WALLET_WC_DEEPLINKS.trust) {
-    return { mode: "wc-redirect", walletId: "trust", adapterType: "walletconnect" };
-  }
-
   if (TRON_WALLET_DAPP_BROWSER_DEEPLINKS[walletId]) {
     return { mode: "dapp-browser-open", walletId, adapterType: "auto" };
-  }
-  if (TRON_WALLET_WC_DEEPLINKS[walletId]) {
-    return { mode: "wc-redirect", walletId, adapterType: "walletconnect" };
   }
   return fallback;
 }

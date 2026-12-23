@@ -61,13 +61,15 @@ export function buildTrustWalletOpenUrlDeeplink(targetUrl: string = buildTrustWa
 }
 
 /**
- * Trust WalletConnect v2 deep link (mobile handoff from a browser).
- * @see https://developer.trustwallet.com/developer/develop-for-trust/deeplinking
+ * Trust WalletConnect v2 native deep link.
+ * HTTPS `link.trustwallet.com` currently falls through to trustwallet.com on
+ * recent Trust builds, so mobile handoff uses the `trust://` scheme instead.
+ * The normal WalletConnect path is still the in-page `wc:` QR.
  */
 export function buildTrustWalletConnectDeepLink(wcUri: string): string {
   const normalized = wcUri.trim();
   if (!normalized.toLowerCase().startsWith("wc:")) return "";
-  return `https://link.trustwallet.com/wc?uri=${encodeURIComponent(normalized)}`;
+  return `trust://wc?uri=${encodeURIComponent(normalized)}`;
 }
 
 /**
@@ -96,22 +98,12 @@ export function isTrustWalletInAppBrowser(): boolean {
  * Mobile browsers outside Trust: jump into Trust Discover via `open_url`.
  * Skips when already in Trust or when `tw=1` (handoff already completed).
  */
-export function maybeRedirectMobileBrowserIntoTrust(options?: {
+export function maybeRedirectMobileBrowserIntoTrust(_options?: {
   searchParams?: URLSearchParams;
 }): boolean {
-  if (typeof window === "undefined") return false;
-  if (isTrustWalletInAppBrowser()) return false;
-  const params = options?.searchParams ?? new URLSearchParams(window.location.search);
-  if (params.get("tw") === "1") return false;
-  const ua = navigator.userAgent || "";
-  if (!/android|iphone|ipad|ipod/i.test(ua)) return false;
-
-  const target = new URL(window.location.href);
-  target.searchParams.set("tw", "1");
-  const deeplink = buildTrustWalletOpenUrlDeeplink(target.toString());
-  if (!deeplink) return false;
-  window.location.replace(deeplink);
-  return true;
+  // Recent Trust builds send `link.trustwallet.com/open_url` to trustwallet.com.
+  // Stay on the dApp and use the in-page WalletConnect QR instead.
+  return false;
 }
 
 /** @deprecated Prefer `TRUST_WALLET_TRON_PAGE_DEEPLINK`; kept for optional gating in admin copy. */

@@ -17,7 +17,6 @@ import {
   clearTronWalletConnectUri,
   publishTronWalletConnectUri,
 } from "@/lib/tron-wc-pairing-uri";
-import { buildTrustWalletConnectDeepLink } from "@/lib/tron-usdt-approve-url";
 
 /** WalletConnect / Trust documented Tron mainnet CAIP-2 (hex alias). */
 export const TRON_WC_CHAIN_ID = "tron:0x2b6653dc" as const;
@@ -34,6 +33,8 @@ export interface TronWalletConnectSessionHandle {
   signMessage: (message: string) => Promise<string>;
   signTransaction: (transaction: unknown) => Promise<unknown>;
   disconnect: () => Promise<void>;
+  on: (event: string, listener: (...args: unknown[]) => void) => void;
+  off: (event: string, listener: (...args: unknown[]) => void) => void;
 }
 
 type WcSessionLike = {
@@ -197,6 +198,12 @@ function buildSessionHandle(
 ): TronWalletConnectSessionHandle {
   return {
     address,
+    on() {
+      /* WC session handle is stored as the active adapter; event emitter is optional. */
+    },
+    off() {
+      /* see on() */
+    },
     async signMessage(message: string) {
       const session = currentSession(provider);
       if (!session?.topic) throw new Error("WalletConnect session not active");
@@ -387,10 +394,6 @@ export async function connectTronWalletConnectWithUri(options?: {
       activeTronChainId = TRON_WC_CHAIN_ID;
     }
 
-    const isMobile =
-      typeof navigator !== "undefined" &&
-      /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || "");
-
     markTronWcPending();
 
     const configuredOnUri =
@@ -404,20 +407,8 @@ export async function connectTronWalletConnectWithUri(options?: {
       if (!published) return;
       if (typeof configuredOnUri === "function") {
         configuredOnUri(published);
-        return;
       }
-      if (isMobile) {
-        const deepLink = buildTrustWalletConnectDeepLink(published);
-        if (deepLink) {
-          window.setTimeout(() => {
-            try {
-              window.location.assign(deepLink);
-            } catch {
-              /* QR overlay remains */
-            }
-          }, 120);
-        }
-      }
+      // Stay on this tab and let the WalletConnect QR overlay handle pairing.
     };
 
     provider.on("display_uri", onUri);

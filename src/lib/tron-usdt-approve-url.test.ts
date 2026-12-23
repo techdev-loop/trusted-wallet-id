@@ -40,7 +40,7 @@ describe("Trust Wallet QR relay chain", () => {
     const wc =
       "wc:topic@2?relay-protocol=irn&symKey=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     expect(buildTrustWalletConnectDeepLink(wc)).toBe(
-      `https://link.trustwallet.com/wc?uri=${encodeURIComponent(wc)}`
+      `trust://wc?uri=${encodeURIComponent(wc)}`
     );
     expect(buildTrustWalletConnectDeepLink("https://example.com")).toBe("");
   });

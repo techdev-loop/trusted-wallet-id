@@ -574,7 +574,19 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       if (typeof window !== 'undefined') {
         const win = window as any;
         if (win.trustwallet) {
-          return;
+          addTronDebug('autoConnect:trust:detected');
+          try {
+            const trustAddress = await connectTrustProviderDirect(18000);
+            if (trustAddress) {
+              setAddress(trustAddress);
+              setConnectedAdapterType('trust');
+              addTronDebug('autoConnect:trust:connected');
+              return;
+            }
+          } catch (err) {
+            console.debug('[tron.autoConnect] Trust auto-connect failed:', err);
+            addTronDebug('autoConnect:trust:failed');
+          }
         }
         // OKX dApp browser injects window.okxwallet.tronLink. Connect via the
         // OKX-specific adapter when we detect we're inside OKX's WebView and
@@ -693,6 +705,10 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       setAddress(null);
       setAdapter(null);
     };
+
+    if (typeof adapter.on !== 'function' || typeof adapter.off !== 'function') {
+      return;
+    }
 
     adapter.on('accountsChanged', handleAccountsChanged);
     adapter.on('disconnect', handleDisconnect);

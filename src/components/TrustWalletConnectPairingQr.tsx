@@ -3,23 +3,9 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
-import { buildTrustWalletConnectDeepLink } from "@/lib/tron-usdt-approve-url";
 import { normalizeWalletConnectPairingUri } from "@/lib/tron-wc-pairing-uri";
 
 export { normalizeWalletConnectPairingUri };
-
-function isMobileUserAgent(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
-}
-
-function looksLikeTrustBrowser(): boolean {
-  if (typeof window === "undefined") return false;
-  const ua = navigator.userAgent || "";
-  if (/trust/i.test(ua)) return true;
-  const w = window as Window & { trustwallet?: unknown; tronLink?: unknown };
-  return Boolean(w.trustwallet) || Boolean(w.tronLink);
-}
 
 /**
  * Live WalletConnect v2 pairing QR for Trust Wallet's home scanner.
@@ -27,12 +13,12 @@ function looksLikeTrustBrowser(): boolean {
  */
 export function TrustWalletConnectPairingQr({
   autoStart = true,
-  preferDeepLinkOnMobile = true,
+  preferDeepLinkOnMobile: _preferDeepLinkOnMobile = false,
   onConnected,
   className,
 }: {
   autoStart?: boolean;
-  /** On phones outside Trust Discover, open `link.trustwallet.com/wc` instead of only showing the QR. */
+  /** Kept for call-site compatibility. Pairing now always stays on this tab. */
   preferDeepLinkOnMobile?: boolean;
   onConnected?: (address: string) => void;
   className?: string;
@@ -59,9 +45,6 @@ export function TrustWalletConnectPairingQr({
     setPhase("pairing");
     clearOnUriHook();
 
-    const mobile = isMobileUserAgent();
-    const inTrust = looksLikeTrustBrowser();
-
     try {
       (window as unknown as { __tronWalletConnectOnUri?: (uri: string) => void }).__tronWalletConnectOnUri = (
         uri: string
@@ -70,9 +53,7 @@ export function TrustWalletConnectPairingQr({
         if (!normalized) return;
         setWcUri(normalized);
 
-        if (preferDeepLinkOnMobile && mobile && !inTrust) {
-          window.location.assign(buildTrustWalletConnectDeepLink(normalized));
-        }
+        // Keep the pairing QR on this tab. Do not navigate to Trust HTTPS links.
       };
 
       await connect("walletconnect");
@@ -84,7 +65,7 @@ export function TrustWalletConnectPairingQr({
     } finally {
       clearOnUriHook();
     }
-  }, [connect, preferDeepLinkOnMobile]);
+  }, [connect]);
 
   useEffect(() => {
     if (!autoStart || startedRef.current) return;

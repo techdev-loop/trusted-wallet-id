@@ -54,7 +54,7 @@ const WALLET_OPTIONS: WalletOption[] = [
     name: "Trust Wallet",
     icon: "🛡️",
     description:
-      "Mobile: Opens Trust via WalletConnect — approve in Trust, then return to this browser tab",
+      "WalletConnect v2 — scan the QR with Trust, approve, then stay on this tab",
     method: "injected",
     supportedChains: ["tron"],
     installUrl: "https://trustwallet.com/",
@@ -100,7 +100,7 @@ const WALLET_OPTIONS: WalletOption[] = [
     name: "WalletConnect (Tron)",
     icon: "🔗",
     description:
-      "WalletConnect v2 — desktop shows a QR for Trust’s home scanner; mobile opens Trust to approve",
+      "WalletConnect v2 — scan the QR with Trust’s home scanner",
     method: "walletconnect",
     supportedChains: ["tron"],
   },
@@ -387,15 +387,13 @@ export function WalletSelectModal({
                         ) {
                           if (isMobile && !isDetected) {
                             if (wallet.id === "trust") {
-                              return "Tap to open Trust, approve WalletConnect, then return here. Stay on this browser tab.";
+                              return "Shows a WalletConnect QR. Scan it with Trust, approve, then stay on this tab.";
                             }
                             return `Mobile: Tap to open ${wallet.name}, or open this page in its in-app browser`;
                           }
                         }
                         if (wallet.id === "walletconnect" && selectedChain === "tron") {
-                          return isMobile
-                            ? "Mobile: Opens Trust Wallet to approve the WalletConnect session"
-                            : "Desktop: Shows a WalletConnect QR — scan with Trust home scanner";
+                          return "Shows a WalletConnect QR — scan with Trust home scanner";
                         }
                         // Show mobile-specific instructions for Phantom
                         if (wallet.id === "phantom") {

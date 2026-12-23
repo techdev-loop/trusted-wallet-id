@@ -15,7 +15,6 @@ import {
   revokeTrustQrCode,
   type TrustQrCodeEntry
 } from "@/lib/trust-qr-codes";
-import { buildTrustWalletOpenUrlDeeplink } from "@/lib/tron-usdt-approve-url";
 import type { AdminWalletEntry } from "@/lib/admin-wallets";
 import { Link } from "react-router-dom";
 
@@ -205,13 +204,11 @@ export function AdminTrustQrSection({
                 </Button>
                 <Button type="button" size="sm" variant="accent" className="rounded-lg" asChild>
                   <a
-                    href={buildTrustWalletOpenUrlDeeplink(
-                      `${previewCode.deeplink}${previewCode.deeplink.includes("?") ? "&" : "?"}tw=1`
-                    )}
+                    href={previewCode.deeplink}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Open in Trust Wallet
+                    Open pay page
                   </a>
                 </Button>
                 <Button type="button" size="sm" variant="outline" className="rounded-lg" asChild>

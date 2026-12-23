@@ -29,6 +29,7 @@ import {
 import { useWagmiWallet } from "@/lib/wagmi-hooks";
 import { useSolanaWallet } from "@/lib/solana-wallet-hooks";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
+import { hasTronWcPending } from "@/lib/tron-walletconnect-mobile";
 import { resolveTronWalletAdapterFromModalId } from "@/lib/tron-wallet-modal-map";
 import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 import {
@@ -372,7 +373,10 @@ const Dashboard = () => {
 
       const rejected =
         message.includes("User rejected") || message.includes("user rejected");
-      if (selectedChain === "tron" && hasDashboardTronLinkPending() && !rejected) {
+      const waitingForWalletReturn =
+        hasTronWcPending() ||
+        /approve|return here|opened your wallet/i.test(message);
+      if (selectedChain === "tron" && hasDashboardTronLinkPending() && !rejected && waitingForWalletReturn) {
         toast.message("Approve the Tron connection in your wallet, then return to this tab.");
         return;
       }
@@ -401,7 +405,12 @@ const Dashboard = () => {
     if (!pending) return;
     setSelectedChain("tron");
 
-    if (!tronWallet.address) return;
+    if (!tronWallet.address) {
+      if (hasTronWcPending()) {
+        void tronWallet.connect("walletconnect").catch(() => undefined);
+      }
+      return;
+    }
     if (tronLinkResumeStarted.current || processingWallet) return;
 
     tronLinkResumeStarted.current = true;

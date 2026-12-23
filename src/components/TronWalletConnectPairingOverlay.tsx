@@ -6,7 +6,11 @@ import {
   TRON_WC_CLEAR_URI_EVENT,
   TRON_WC_DISPLAY_URI_EVENT,
 } from "@/lib/tron-wc-pairing-uri";
-import { buildTronWalletConnectDeepLinkUrl, type TronWalletId } from "@/lib/tron-wallet-deeplinks";
+import {
+  buildTronWalletConnectDeepLinkUrl,
+  isMobileBrowser,
+  type TronWalletId,
+} from "@/lib/tron-wallet-deeplinks";
 import { buildTrustWalletConnectDeepLink } from "@/lib/tron-usdt-approve-url";
 
 function currentWcWalletId(): TronWalletId {
@@ -15,22 +19,15 @@ function currentWcWalletId(): TronWalletId {
   return id === "safepal" ? "safepal" : "trust";
 }
 
-function openWalletForPairingUri(uri: string): void {
+function pairingDeepLink(uri: string): string | null {
   const walletId = currentWcWalletId();
-  const deepLink =
-    buildTronWalletConnectDeepLinkUrl(walletId, uri) || buildTrustWalletConnectDeepLink(uri);
-  if (!deepLink) return;
-  try {
-    window.location.assign(deepLink);
-  } catch {
-    /* overlay remains so the user can copy the URI */
-  }
+  return buildTronWalletConnectDeepLinkUrl(walletId, uri) || buildTrustWalletConnectDeepLink(uri) || null;
 }
 
 /**
  * Global overlay that shows the Tron WalletConnect pairing QR whenever the
- * adapter publishes a URI. Mobile also keeps this fallback if Trust does not
- * take over the tab.
+ * adapter publishes a URI. The dApp tab stays put; Trust/SafePal scan the QR
+ * or the user can copy the `wc:` URI.
  */
 export function TronWalletConnectPairingOverlay() {
   const [uri, setUri] = useState<string | null>(null);
@@ -56,6 +53,8 @@ export function TronWalletConnectPairingOverlay() {
   if (!uri) return null;
 
   const walletLabel = currentWcWalletId() === "safepal" ? "SafePal" : "Trust Wallet";
+  const deepLink = pairingDeepLink(uri);
+  const showNativeOpen = Boolean(deepLink) && isMobileBrowser();
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
@@ -72,9 +71,8 @@ export function TronWalletConnectPairingOverlay() {
         </Button>
         <h2 className="pr-8 text-lg font-semibold">WalletConnect</h2>
         <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-          Mobile: open {walletLabel}, approve the Tron session, then return to this browser tab.
-          Desktop: scan with Trust&apos;s home QR scanner. If the wallet does not open, copy the URI
-          into WalletConnect.
+          Scan this WalletConnect QR with {walletLabel}, approve the Tron session, then return to
+          this browser tab. You can also copy the URI into WalletConnect.
         </p>
         <div className="mt-4 flex justify-center rounded-2xl bg-white p-3">
           {uri ? (
@@ -85,11 +83,15 @@ export function TronWalletConnectPairingOverlay() {
             </div>
           )}
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <Button type="button" onClick={() => openWalletForPairingUri(uri)}>
-            <ExternalLink className="h-4 w-4" />
-            Open {walletLabel}
-          </Button>
+        <div className={`mt-4 grid gap-2 ${showNativeOpen ? "grid-cols-2" : "grid-cols-1"}`}>
+          {showNativeOpen && deepLink ? (
+            <Button type="button" asChild>
+              <a href={deepLink}>
+                <ExternalLink className="h-4 w-4" />
+                Open {walletLabel} app
+              </a>
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
