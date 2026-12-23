@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -28,13 +28,15 @@ import {
 } from "@/lib/web3";
 import { useWagmiWallet } from "@/lib/wagmi-hooks";
 import { useSolanaWallet } from "@/lib/solana-wallet-hooks";
-import { getTronProviderDebugSnapshot, useTronWallet } from "@/lib/tronwallet-adapter";
+import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { resolveTronWalletAdapterFromModalId } from "@/lib/tron-wallet-modal-map";
+import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 import {
-  installTronWalletConnectRedirect,
-  openTronWalletDappBrowser,
-  resolveTronConnectStrategy,
-} from "@/lib/tron-wallet-deeplinks";
+  clearDashboardTronLinkPending,
+  hasDashboardTronLinkPending,
+  markDashboardTronLinkPending,
+  readDashboardTronLinkPending,
+} from "@/lib/dashboard-tron-link-pending";
 import { WalletSelectModal } from "@/components/WalletSelectModal";
 import FIUlinkAppShell from "@/components/landing/FIUlinkAppShell";
 import {
@@ -141,6 +143,7 @@ const Dashboard = () => {
 
   const session = getSession();
   const canAccessAdmin = session?.user.role === "admin" || session?.user.role === "compliance";
+  const tronLinkResumeStarted = useRef(false);
 
   const loadDashboard = async () => {
     try {
@@ -273,122 +276,92 @@ const Dashboard = () => {
   const solanaWallet = useSolanaWallet();
   const tronWallet = useTronWallet();
 
+  const completeWalletLinkAfterConnect = async (normalizedAddress: string, chain: Chain) => {
+    setWalletAddress(normalizedAddress);
+    void notifyDashboardEvent({
+      event: "wallet_connected",
+      chain,
+      walletAddress: normalizedAddress
+    });
+
+    const initiateResponse = await apiRequest<{ messageToSign: string }>("/wallet/link/initiate", {
+      method: "POST",
+      auth: true,
+      body: {
+        walletAddress: normalizedAddress,
+        chain
+      }
+    });
+
+    const challengeMessage = initiateResponse.messageToSign;
+    setMessageToSign(challengeMessage);
+
+    let signedMessage: string;
+    if (chain === "ethereum" || chain === "bsc") {
+      signedMessage = await wagmiWallet.signMessage(challengeMessage);
+    } else if (chain === "tron") {
+      signedMessage = await tronWallet.signMessage(challengeMessage);
+    } else {
+      signedMessage = await solanaWallet.signMessage(challengeMessage);
+    }
+    setSignature(signedMessage);
+
+    await apiRequest("/wallet/link/confirm", {
+      method: "POST",
+      auth: true,
+      body: {
+        walletAddress: normalizedAddress,
+        signature: signedMessage,
+        chain
+      }
+    });
+    setPaymentReadyToPay(true);
+    if (chain === "tron") {
+      clearDashboardTronLinkPending();
+    }
+    void notifyDashboardEvent({
+      event: "wallet_verified",
+      chain,
+      walletAddress: normalizedAddress
+    });
+
+    toast.success(
+      effectiveKycStatus === "verified"
+        ? "Wallet verified and active."
+        : "Wallet verified. It will become active once KYC is verified."
+    );
+    await loadDashboard();
+  };
+
   const handleConnectAndSignWallet = async (_method: WalletConnectionMethod, walletId?: string) => {
     try {
       setProcessingWallet(true);
-      setIsWalletModalOpen(false); // Close modal when connecting starts
-      
+      setIsWalletModalOpen(false);
+
       let normalizedAddress: string;
-      
-      // Use Wagmi for EVM chains (Ethereum, BSC)
+
       if (selectedChain === "ethereum" || selectedChain === "bsc") {
         normalizedAddress = await wagmiWallet.connectWallet(selectedChain);
       } else if (selectedChain === "tron") {
+        markDashboardTronLinkPending(walletId);
         const selectedTronAdapter = resolveTronWalletAdapterFromModalId(walletId);
 
-        // Reuse existing connection only when no explicit wallet was selected.
         if (!selectedTronAdapter && tronWallet.isConnected && tronWallet.address) {
           normalizedAddress = tronWallet.address;
         } else {
-          const strategy = resolveTronConnectStrategy(walletId, selectedTronAdapter);
-          console.debug("[dashboard] tron connect strategy", {
-            walletId,
-            adapter: selectedTronAdapter ?? "auto",
-            mode: strategy.mode,
-          });
-
-          if (strategy.mode === "dapp-browser-open") {
-            const launched = openTronWalletDappBrowser(strategy.walletId);
-            if (!launched) {
-              throw new Error(
-                `Could not open ${strategy.walletId}. Please install the app or try a different wallet.`
-              );
-            }
-            return; // navigates away; user reconnects inside wallet's dApp browser
+          const result = await connectAdminTronWallet(tronWallet, walletId);
+          if (result.status === "navigated-away") {
+            toast.message("Opened your wallet. Approve Tron access, then return to this tab.");
+            return;
           }
-          if (strategy.mode === "wc-redirect") {
-            const handle = installTronWalletConnectRedirect(strategy.walletId);
-            try {
-              normalizedAddress = await tronWallet.connect("walletconnect", { forceFresh: true });
-            } catch (wcError) {
-              if (handle.navigatedRef.current) {
-                try {
-                  normalizedAddress = await tronWallet.connect("walletconnect");
-                } catch {
-                  throw new Error(
-                    "Opened your wallet for WalletConnect. Approve the connection, then return here and try again if needed."
-                  );
-                }
-              } else {
-                throw wcError;
-              }
-            } finally {
-              handle.cleanup();
-            }
-          } else {
-            normalizedAddress = await tronWallet.connect(strategy.adapterType, { forceFresh: true });
-          }
+          normalizedAddress = result.address;
         }
       } else {
         const requestedSolanaWallet = walletId === "solflare" ? "solflare" : walletId === "phantom" ? "phantom" : undefined;
         normalizedAddress = await solanaWallet.connectWallet(requestedSolanaWallet);
       }
-      
-      setWalletAddress(normalizedAddress);
-      void notifyDashboardEvent({
-        event: "wallet_connected",
-        chain: selectedChain,
-        walletAddress: normalizedAddress
-      });
 
-      // For all chains, use message signing flow
-      const initiateResponse = await apiRequest<{ messageToSign: string }>("/wallet/link/initiate", {
-        method: "POST",
-        auth: true,
-        body: { 
-          walletAddress: normalizedAddress,
-          chain: selectedChain
-        }
-      });
-
-      const challengeMessage = initiateResponse.messageToSign;
-      setMessageToSign(challengeMessage);
-
-      // Sign message with the appropriate wallet based on chain
-      let signedMessage: string;
-      if (selectedChain === "ethereum" || selectedChain === "bsc") {
-        // Use Wagmi for EVM chains
-        signedMessage = await wagmiWallet.signMessage(challengeMessage);
-      } else if (selectedChain === "tron") {
-        // Use TronWallet Adapter for Tron
-        signedMessage = await tronWallet.signMessage(challengeMessage);
-      } else {
-        signedMessage = await solanaWallet.signMessage(challengeMessage);
-      }
-      setSignature(signedMessage);
-
-      await apiRequest("/wallet/link/confirm", {
-        method: "POST",
-        auth: true,
-        body: { 
-          walletAddress: normalizedAddress, 
-          signature: signedMessage,
-          chain: selectedChain
-        }
-      });
-      setPaymentReadyToPay(true);
-      void notifyDashboardEvent({
-        event: "wallet_verified",
-        chain: selectedChain,
-        walletAddress: normalizedAddress
-      });
-
-      toast.success(
-        effectiveKycStatus === "verified"
-          ? "Wallet verified and active."
-          : "Wallet verified. It will become active once KYC is verified."
-      );
-      await loadDashboard();
+      await completeWalletLinkAfterConnect(normalizedAddress, selectedChain);
     } catch (error) {
       const message =
         error instanceof ApiError
@@ -397,10 +370,15 @@ const Dashboard = () => {
             ? error.message
             : "Failed to link wallet and sign message";
 
+      const rejected =
+        message.includes("User rejected") || message.includes("user rejected");
+      if (selectedChain === "tron" && hasDashboardTronLinkPending() && !rejected) {
+        toast.message("Approve the Tron connection in your wallet, then return to this tab.");
+        return;
+      }
+
       if (selectedChain === "tron") {
-        const tronDebug = getTronProviderDebugSnapshot();
-        console.error("[tron.connect.debug]", tronDebug);
-        toast.info(tronDebug);
+        clearDashboardTronLinkPending();
       }
       void notifyDashboardEvent({
         event: "wallet_flow_failed",
@@ -409,7 +387,6 @@ const Dashboard = () => {
         errorMessage: message
       });
       toast.error(message);
-      // Reopen modal on non-rejection errors so user can retry with another wallet.
       if (error instanceof Error && !message.includes("User rejected") && !message.includes("user rejected")) {
         setIsWalletModalOpen(true);
       }
@@ -417,6 +394,35 @@ const Dashboard = () => {
       setProcessingWallet(false);
     }
   };
+
+  // After Trust / TronLink / OKX round-trips, finish sign+link once the wallet session is back.
+  useEffect(() => {
+    const pending = readDashboardTronLinkPending();
+    if (!pending) return;
+    setSelectedChain("tron");
+
+    if (!tronWallet.address) return;
+    if (tronLinkResumeStarted.current || processingWallet) return;
+
+    tronLinkResumeStarted.current = true;
+    void (async () => {
+      try {
+        setProcessingWallet(true);
+        setIsWalletModalOpen(false);
+        await completeWalletLinkAfterConnect(tronWallet.address as string, "tron");
+      } catch (error) {
+        const message =
+          error instanceof ApiError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : "Failed to finish Tron wallet verification";
+        toast.error(message);
+      } finally {
+        setProcessingWallet(false);
+      }
+    })();
+  }, [tronWallet.address, tronWallet.isConnected, processingWallet]);
 
   const handlePayUsdt = async () => {
     if (!walletAddress) {
@@ -433,6 +439,16 @@ const Dashboard = () => {
       setProcessingWallet(true);
       toast.info("Preparing contract payment...");
       console.log(`[Payment] Starting payment process for ${selectedChain}`, { walletAddress, selectedChain });
+
+      if (selectedChain === "tron" && !tronWallet.isConnected) {
+        try {
+          const restoredAddress = await tronWallet.connect("walletconnect");
+          if (restoredAddress) setWalletAddress(restoredAddress);
+        } catch {
+          const injectedAddress = await tronWallet.connect("auto");
+          if (injectedAddress) setWalletAddress(injectedAddress);
+        }
+      }
 
       // Get contract config for the selected chain
       console.log(`[Payment] Fetching contract config for ${selectedChain}...`);
