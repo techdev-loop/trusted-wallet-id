@@ -17,12 +17,7 @@ import { setSession } from "@/lib/session";
 import { type Chain, type WalletConnectionMethod } from "@/lib/web3";
 import { WalletSelectModal } from "@/components/WalletSelectModal";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
-import { resolveTronWalletAdapterFromModalId } from "@/lib/tron-wallet-modal-map";
-import {
-  installTronWalletConnectRedirect,
-  openTronWalletDappBrowser,
-  resolveTronConnectStrategy,
-} from "@/lib/tron-wallet-deeplinks";
+import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 import { useWagmiWallet } from "@/lib/wagmi-hooks";
 import { useSolanaWallet } from "@/lib/solana-wallet-hooks";
 import Navbar from "@/components/Navbar";
@@ -53,45 +48,16 @@ const Web3Wallet = () => {
       // Connect to wallet
       let address: string;
       if (selectedChain === "tron") {
-        const selectedTronAdapter = resolveTronWalletAdapterFromModalId(walletId);
-        const strategy = resolveTronConnectStrategy(walletId, selectedTronAdapter);
-        console.debug("[web3-wallet] tron connect strategy", {
-          walletId,
-          adapter: selectedTronAdapter ?? "auto",
-          mode: strategy.mode,
-        });
-
-        if (strategy.mode === "dapp-browser-open") {
-          const launched = openTronWalletDappBrowser(strategy.walletId);
-          if (!launched) {
-            throw new Error(
-              `Could not open ${strategy.walletId}. Please install the app or try a different wallet.`
-            );
-          }
-          return; // navigates away; user reconnects inside wallet's dApp browser
+        const result = await connectAdminTronWallet(tronWallet, walletId);
+        if (result.status === "navigated-away") {
+          toast.message(
+            walletId === "tronlink"
+              ? "Opened TronLink. Connect this site inside the TronLink browser."
+              : "Opened your wallet. Approve the connection, then return to this tab."
+          );
+          return;
         }
-        if (strategy.mode === "wc-redirect") {
-          const handle = installTronWalletConnectRedirect(strategy.walletId);
-          try {
-            address = await tronWallet.connect("walletconnect", { forceFresh: true });
-          } catch (wcError) {
-            if (handle.navigatedRef.current) {
-              try {
-                address = await tronWallet.connect("walletconnect");
-              } catch {
-                throw new Error(
-                  "Opened your wallet for WalletConnect. Approve the connection, then return here and try again if needed."
-                );
-              }
-            } else {
-              throw wcError;
-            }
-          } finally {
-            handle.cleanup();
-          }
-        } else {
-          address = await tronWallet.connect(strategy.adapterType, { forceFresh: true });
-        }
+        address = result.address;
       } else if (selectedChain === "ethereum" || selectedChain === "bsc") {
         address = await wagmiWallet.connectWallet(selectedChain);
       } else {

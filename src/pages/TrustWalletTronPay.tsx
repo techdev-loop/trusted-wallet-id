@@ -241,7 +241,7 @@ const TrustWalletTronPay = () => {
         if (!normalized) return;
         setWcPairingUri(normalized);
       };
-      await connect("walletconnect");
+      await connect("trust");
       setWcPairingUri(null);
       toast.success("Wallet linked");
     } catch (error) {

@@ -467,15 +467,13 @@ export function openTronWalletDappBrowser(walletId: TronWalletId): boolean {
  * Decides what the click-handler should do:
  *  - **dapp-browser-open** → caller should call `openTronWalletDappBrowser(walletId)`
  *    and abort further work; user comes back inside the wallet's WebView where
- *    auto-detect connects. Used for TronLink and OKX (whose mobile WC support
- *    for Tron is unreliable; their dApp-browser path is the canonical one).
+ *    auto-detect connects. Used for OKX (TronLink uses TronLinkAdapter.connect()).
  *  - **wc-redirect** → caller installs the WalletConnect onUri redirect via
  *    `installTronWalletConnectRedirect(walletId)` then awaits
- *    `tronWallet.connect("walletconnect")`. Used for Trust, SafePal, and the
- *    WalletConnect picker on mobile (Trust open_url does not inject Tron).
- *  - **direct** → caller awaits `tronWallet.connect(adapterType)`. Used
- *    when on desktop, when the wallet is already injected (we're inside its
- *    dApp browser), or when the wallet ID has no special deep-link.
+ *    `tronWallet.connect("walletconnect")`.
+ *  - **direct** → caller awaits `tronWallet.connect(adapterType)`. Trust uses
+ *    WalletConnectAdapter; TronLink uses TronLinkAdapter.connect(), which
+ *    deep-links into the TronLink in-app browser on mobile.
  *
  * The resolver is pure (no side-effects) so it's safe to call repeatedly,
  * e.g. inside React render paths if a future caller wants to disable a button.
@@ -509,10 +507,19 @@ export function resolveTronConnectStrategy(
   }
 
   if (walletId === "trust" || walletId === "safepal") {
-    if (isKnownTronWalletId(walletId) && isTronWalletInjected(walletId)) {
-      return fallback;
+    if (walletId === "trust" && isTronWalletInjected("trust")) {
+      return { mode: "direct", adapterType: "trust" };
     }
     return { mode: "direct", adapterType: "walletconnect" };
+  }
+
+  /**
+   * TronLink mobile: TronLinkAdapter.connect() opens this DApp inside TronLink
+   * when no provider is injected. Inside TronLink, the same call binds the
+   * injected provider.
+   */
+  if (walletId === "tronlink") {
+    return { mode: "direct", adapterType: "tronlink" };
   }
 
   if (!isKnownTronWalletId(walletId)) return fallback;

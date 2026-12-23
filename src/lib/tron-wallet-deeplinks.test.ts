@@ -35,12 +35,11 @@ describe("resolveTronConnectStrategy (mobile Tron WC)", () => {
     });
   });
 
-  it("keeps TronLink on dapp-browser open on mobile", () => {
+  it("connects TronLink through TronLinkAdapter on mobile", () => {
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile" });
     expect(resolveTronConnectStrategy("tronlink", "tronlink")).toEqual({
-      mode: "dapp-browser-open",
-      walletId: "tronlink",
-      adapterType: "auto",
+      mode: "direct",
+      adapterType: "tronlink",
     });
   });
 

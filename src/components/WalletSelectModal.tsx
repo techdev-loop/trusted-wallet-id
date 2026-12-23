@@ -44,7 +44,7 @@ const WALLET_OPTIONS: WalletOption[] = [
     id: "tronlink",
     name: "TronLink",
     icon: "🔷",
-    description: "Desktop: Browser extension | Mobile: Open in TronLink app's browser",
+    description: "Desktop: Browser extension | Mobile: Opens this site in the TronLink app",
     method: "injected",
     supportedChains: ["tron"],
     installUrl: "https://www.tronlink.org/",
@@ -54,7 +54,7 @@ const WALLET_OPTIONS: WalletOption[] = [
     name: "Trust Wallet",
     icon: "🛡️",
     description:
-      "WalletConnect v2 — scan the QR with Trust, approve, then stay on this tab",
+      "WalletConnect v2 — pick Trust in the WalletConnect window, approve, then return here",
     method: "injected",
     supportedChains: ["tron"],
     installUrl: "https://trustwallet.com/",
@@ -284,10 +284,8 @@ export function WalletSelectModal({
 
     console.log("Wallet selected:", wallet.name, "method:", wallet.method, "walletId:", wallet.id);
     setSelectedWallet(wallet.id);
-    // Small delay to ensure modal state updates before connection starts
-    setTimeout(() => {
-      onSelectWallet(wallet.method, wallet.id);
-    }, 100);
+    // Call connect from the tap itself so TronLink / WalletConnect can deep-link.
+    onSelectWallet(wallet.method, wallet.id);
   };
 
   // Debug: log when modal state changes
@@ -387,7 +385,10 @@ export function WalletSelectModal({
                         ) {
                           if (isMobile && !isDetected) {
                             if (wallet.id === "trust") {
-                              return "Shows a WalletConnect QR. Scan it with Trust, approve, then stay on this tab.";
+                              return "Opens WalletConnect. Pick Trust, approve, then return to this browser.";
+                            }
+                            if (wallet.id === "tronlink") {
+                              return "Opens this site in the TronLink app. Connect there — this tab stays disconnected.";
                             }
                             return `Mobile: Tap to open ${wallet.name}, or open this page in its in-app browser`;
                           }

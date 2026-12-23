@@ -1,4 +1,5 @@
 import type { TronAdapterType } from "@/lib/tronwallet-adapter";
+import { TRONLINK_OPENED_IN_APP_MESSAGE } from "@/lib/tronwallet-adapter";
 import { resolveTronWalletAdapterFromModalId } from "@/lib/tron-wallet-modal-map";
 import {
   installTronWalletConnectRedirect,
@@ -14,9 +15,14 @@ interface TronWalletConnectApi {
   connect: (adapter: TronAdapterType, options?: { forceFresh?: boolean }) => Promise<string>;
 }
 
+function isTronLinkNavigation(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes(TRONLINK_OPENED_IN_APP_MESSAGE) || /opened tronlink/i.test(message);
+}
+
 /**
  * Connect an admin Tron wallet using the same strategy as Dashboard / Withdrawals
- * (Trust, TronLink, OKX, SafePal, WalletConnect).
+ * (Trust → WalletConnectAdapter, TronLink → TronLinkAdapter).
  */
 export async function connectAdminTronWallet(
   tronWallet: TronWalletConnectApi,
@@ -57,6 +63,13 @@ export async function connectAdminTronWallet(
     }
   }
 
-  const address = await tronWallet.connect(strategy.adapterType, { forceFresh: true });
-  return { status: "connected", address };
+  try {
+    const address = await tronWallet.connect(strategy.adapterType, { forceFresh: true });
+    return { status: "connected", address };
+  } catch (error) {
+    if (isTronLinkNavigation(error)) {
+      return { status: "navigated-away" };
+    }
+    throw error;
+  }
 }

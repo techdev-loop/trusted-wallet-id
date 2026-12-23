@@ -324,8 +324,8 @@ async function sendTronSmartContractTransaction(
   const signedTx = await Promise.race([signingPromise, timeoutPromise]);
   console.debug("[tron.wc.sign] received signed tx, broadcasting...");
 
-  const signedTxForBroadcast = signedTx as Parameters<typeof tronWeb.trx.broadcast>[0];
-  const broadcastTx = await tronWeb.trx.broadcast(signedTxForBroadcast);
+  const signedTxForBroadcast = signedTx as Parameters<typeof tronWeb.trx.sendRawTransaction>[0];
+  const broadcastTx = await tronWeb.trx.sendRawTransaction(signedTxForBroadcast);
   console.debug("[tron.wc.sign] broadcast result", {
     result: broadcastTx?.result,
     txid: broadcastTx?.txid,

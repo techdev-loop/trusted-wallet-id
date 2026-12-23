@@ -1,9 +1,10 @@
 import { useCallback } from "react";
-import { useAppKit } from "@reown/appkit/react";
+import { modal } from "@reown/appkit/react";
 import { useAccount, useDisconnect, useSwitchChain, useSignMessage, useConfig } from "wagmi";
 import { bsc, mainnet } from "wagmi/chains";
 import { getAccount, type Config } from "wagmi/actions";
 import { setActiveEip1193Provider, type Chain } from "./web3";
+import { ensureEvmAppKit } from "./wagmi";
 
 /** Sync Wagmi connector EIP-1193 provider into ethers helpers (approve, registerWallet, withdraw). */
 export async function syncWagmiConnectorProvider(config: Config): Promise<boolean> {
@@ -48,7 +49,6 @@ export function getChainFromWagmiId(chainId: number): Chain | null {
 /** Connect EVM wallets via Reown AppKit (WalletConnect v2). */
 export function useWagmiWallet() {
   const config = useConfig();
-  const { open } = useAppKit();
   const { address, isConnected, chainId } = useAccount();
   const { disconnect } = useDisconnect();
   const { switchChainAsync } = useSwitchChain();
@@ -85,7 +85,11 @@ export function useWagmiWallet() {
 
       let connectedAddress = address ?? "";
       if (!isConnected || !connectedAddress) {
-        await open({ view: "Connect" });
+        ensureEvmAppKit();
+        if (!modal) {
+          throw new Error("WalletConnect modal is not ready. Refresh the page and try again.");
+        }
+        await modal.open({ view: "Connect" });
         connectedAddress = await waitForConnection();
       }
 
@@ -101,7 +105,7 @@ export function useWagmiWallet() {
       const resolved = current.address ?? connectedAddress;
       return resolved.toLowerCase();
     },
-    [address, config, isConnected, open, switchChainAsync, syncConnectedProvider, waitForConnection]
+    [address, config, isConnected, switchChainAsync, syncConnectedProvider, waitForConnection]
   );
 
   const { signMessageAsync } = useSignMessage();

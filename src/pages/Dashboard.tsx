@@ -352,7 +352,11 @@ const Dashboard = () => {
         } else {
           const result = await connectAdminTronWallet(tronWallet, walletId);
           if (result.status === "navigated-away") {
-            toast.message("Opened your wallet. Approve Tron access, then return to this tab.");
+            toast.message(
+              walletId === "tronlink"
+                ? "Opened TronLink. Connect this site inside the TronLink browser."
+                : "Opened your wallet. Approve Tron access, then return to this tab."
+            );
             return;
           }
           normalizedAddress = result.address;
