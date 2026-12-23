@@ -13,6 +13,7 @@ import { getWalletConnectAppUrl, getWalletConnectIconUrls } from '@/lib/walletco
 import {
   clearTronWcPending,
   connectTronWalletConnectWithUri,
+  hasPersistedTronWalletConnectSession,
   hasTronWcPending,
   tryRestoreTronWalletConnectSession,
   type TronWalletConnectSessionHandle,
@@ -182,36 +183,7 @@ function addTronDebug(entry: string): void {
  * so we can avoid triggering a new pairing UI when no session exists.
  */
 function hasPersistedWalletConnectSession(): boolean {
-  if (typeof window === 'undefined') return false;
-  let storage: Storage | null = null;
-  try {
-    storage = window.localStorage;
-  } catch {
-    return false; // SecurityError in some embedded WebViews / private mode
-  }
-  if (!storage) return false;
-  try {
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i);
-      if (!key) continue;
-      // Reown / WalletConnect v2 client persists sessions under keys like
-      // "wc@2:client:0.3//session". The exact prefix can vary by SDK version
-      // so we accept any "wc@2:" + "//session" key with a non-empty value.
-      if (key.startsWith('wc@2:') && key.includes('//session')) {
-        const value = storage.getItem(key);
-        if (!value) continue;
-        try {
-          const parsed = JSON.parse(value);
-          if (Array.isArray(parsed) && parsed.length > 0) return true;
-        } catch {
-          // Non-JSON entry, ignore
-        }
-      }
-    }
-  } catch {
-    // Storage iteration failed defensively
-  }
-  return false;
+  return hasPersistedTronWalletConnectSession();
 }
 
 export function getTronProviderDebugSnapshot(): string {
@@ -649,7 +621,10 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
         if (hasPersistedWalletConnectSession() || hasTronWcPending()) {
           addTronDebug('autoConnect:wc-restore:detected');
           try {
-            const restored = await tryRestoreTronWalletConnectSession();
+            const restored = await tryRestoreTronWalletConnectSession({
+              attempts: hasTronWcPending() ? 8 : 2,
+              delayMs: 400,
+            });
             if (restored?.address) {
               setAdapter(restored as unknown as TronWalletAdapter);
               setAddress(restored.address);
@@ -678,7 +653,10 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       if (adapterRef.current?.address) return;
       if (!hasTronWcPending() && !hasPersistedWalletConnectSession()) return;
       try {
-        const restored = await tryRestoreTronWalletConnectSession();
+        const restored = await tryRestoreTronWalletConnectSession({
+          attempts: hasTronWcPending() ? 12 : 3,
+          delayMs: 400,
+        });
         if (!restored?.address) return;
         setAdapter(restored as unknown as TronWalletAdapter);
         setAddress(restored.address);
@@ -739,7 +717,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       // Without this, switching from one WalletConnect-backed wallet (e.g. SafePal)
       // to another (e.g. Trust) silently reuses the previous WC session and the
       // user gets back the previous wallet's address instead of being prompted.
-      if (options?.forceFresh && adapterRef.current) {
+      if (options?.forceFresh && adapterRef.current && !hasTronWcPending()) {
         addTronDebug('connect:forceFresh:disconnecting-prior-adapter');
         try {
           await adapterRef.current.disconnect();
@@ -1008,7 +986,10 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       let signature = '';
       const liveAdapter = adapterRef.current ?? adapter;
       if (liveAdapter) {
-        signature = await liveAdapter.signMessage(messageHex);
+        // Injected Tron providers expect hex; WalletConnect Tron expects the original string.
+        const payload =
+          connectedAdapterType === 'walletconnect' ? message : messageHex;
+        signature = await liveAdapter.signMessage(payload);
       } else {
         const tronWeb = getInjectedTronWeb();
         if (!tronWeb?.trx) {
@@ -1036,7 +1017,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       }
       throw new Error(err?.message || 'Failed to sign message');
     }
-  }, [adapter]);
+  }, [adapter, connectedAdapterType]);
 
   const value: TronWalletContextType = {
     adapter,

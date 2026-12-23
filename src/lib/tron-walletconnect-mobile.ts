@@ -1,15 +1,13 @@
 /**
  * Mobile Tron WalletConnect without Reown AppKit.
  *
- * Why this exists:
- * - `@tronweb3/walletconnect-tron` uses optionalNamespaces-only and may open a
- *   second createAppKit (conflicts with our EVM AppKit → `.chains` crash).
- * - Trust Wallet on iOS often hangs forever when Tron is optional-only.
- * - Trust `open_url` from Chrome frequently does NOT inject the Tron provider,
- *   so Discover deep-links are a dead end for connect-from-Chrome.
+ * Isolated from EVM AppKit via `customStoragePrefix`. Restores only sessions
+ * that contain a `tron:` account so an Ethereum WC session cannot be mistaken
+ * for a Tron wallet.
  *
- * This module pairs via UniversalProvider + requiredNamespaces and returns a
- * slim session handle compatible with `window.__tronSessionAdapter` signing.
+ * Trust / WalletConnect still document `tron:0x2b6653dc`. Canonical CAIP-2
+ * (Aug 2026) is `tron:728126428`. Pair with both aliases and sign against the
+ * chain ID the wallet actually approved.
  */
 
 import { UniversalProvider } from "@walletconnect/universal-provider";
@@ -20,20 +18,35 @@ import {
 } from "@/lib/tron-wc-pairing-uri";
 import { buildTrustWalletConnectDeepLink } from "@/lib/tron-usdt-approve-url";
 
+/** WalletConnect / Trust documented Tron mainnet CAIP-2 (hex alias). */
 export const TRON_WC_CHAIN_ID = "tron:0x2b6653dc" as const;
+/** Canonical CAIP-2 Tron mainnet ID agreed August 2026. */
+export const TRON_WC_CHAIN_ID_DECIMAL = "tron:728126428" as const;
+export const TRON_WC_CHAIN_IDS = [TRON_WC_CHAIN_ID, TRON_WC_CHAIN_ID_DECIMAL] as const;
+export const TRON_WC_STORAGE_PREFIX = "fiulink-tron";
 const TRON_WC_METHODS = ["tron_signTransaction", "tron_signMessage"] as const;
 const TRON_WC_PENDING_KEY = "fiulink:tron-wc-pending";
+const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 export interface TronWalletConnectSessionHandle {
   address: string;
-  signMessage: (messageHex: string) => Promise<string>;
+  signMessage: (message: string) => Promise<string>;
   signTransaction: (transaction: unknown) => Promise<unknown>;
   disconnect: () => Promise<void>;
 }
 
+type WcSessionLike = {
+  topic?: string;
+  namespaces?: Record<string, { accounts?: string[]; chains?: string[] }>;
+  sessionProperties?: { tron_method_version?: string };
+};
+
 type UniversalProviderInstance = Awaited<ReturnType<typeof UniversalProvider.init>>;
 
 let sharedProvider: UniversalProviderInstance | null = null;
+let activeTronSession: WcSessionLike | null = null;
+let activeTronChainId: string = TRON_WC_CHAIN_ID;
+let inflightConnect: Promise<TronWalletConnectSessionHandle> | null = null;
 
 function getProjectId(): string {
   const rawProjectId = (import.meta as { env?: Record<string, string | undefined> }).env
@@ -45,29 +58,108 @@ function getProjectId(): string {
   return projectId;
 }
 
-function tronNamespaces() {
+function tronNamespaces(chains: readonly string[]) {
   return {
     tron: {
-      chains: [TRON_WC_CHAIN_ID],
+      chains: [...chains],
       methods: [...TRON_WC_METHODS],
       events: [] as string[],
     },
   };
 }
 
-function extractAddressFromSession(session: {
-  namespaces?: Record<string, { accounts?: string[] }>;
-}): string {
-  const accounts = Object.values(session.namespaces ?? {}).flatMap((ns) => ns.accounts ?? []);
-  const account = accounts[0];
-  if (!account) {
-    throw new Error("WalletConnect Tron session has no accounts");
+function isTronMainnetChainRef(ref: string): boolean {
+  const normalized = ref.trim().toLowerCase();
+  return normalized === "0x2b6653dc" || normalized === "728126428";
+}
+
+/** Accept only Tron CAIP accounts (`tron:<chain>:T...`) or a bare T-address. */
+export function extractTronAddressFromAccount(account: unknown): string | null {
+  if (typeof account !== "string") return null;
+  const trimmed = account.trim();
+  if (!trimmed) return null;
+  if (TRON_ADDRESS_RE.test(trimmed)) return trimmed;
+  const parts = trimmed.split(":");
+  if (parts[0] === "tron" && parts[2] && TRON_ADDRESS_RE.test(parts[2])) {
+    return parts[2];
   }
-  const address = account.split(":")[2];
-  if (!address) {
-    throw new Error(`Invalid WalletConnect Tron account: ${account}`);
+  return null;
+}
+
+export function extractTronChainIdFromAccount(account: unknown): string | null {
+  if (typeof account !== "string") return null;
+  const parts = account.trim().split(":");
+  if (parts[0] !== "tron" || !parts[1] || !isTronMainnetChainRef(parts[1])) return null;
+  return `tron:${parts[1]}`;
+}
+
+export function extractTronAddressFromSession(session: WcSessionLike | null | undefined): string | null {
+  if (!session) return null;
+  const namespaces = session.namespaces ?? {};
+  const tronAccounts = namespaces.tron?.accounts ?? [];
+  const fallback = Object.values(namespaces).flatMap((ns) => ns.accounts ?? []);
+  for (const account of [...tronAccounts, ...fallback]) {
+    const address = extractTronAddressFromAccount(account);
+    if (address) return address;
   }
-  return address;
+  return null;
+}
+
+export function extractTronChainIdFromSession(session: WcSessionLike | null | undefined): string {
+  if (!session) return TRON_WC_CHAIN_ID;
+  const namespaces = session.namespaces ?? {};
+  const tronAccounts = namespaces.tron?.accounts ?? [];
+  const fallback = Object.values(namespaces).flatMap((ns) => ns.accounts ?? []);
+  for (const account of [...tronAccounts, ...fallback]) {
+    const chainId = extractTronChainIdFromAccount(account);
+    if (chainId) return chainId;
+  }
+  const declared = [...(namespaces.tron?.chains ?? [])];
+  for (const chainId of declared) {
+    const ref = chainId.includes(":") ? chainId.split(":")[1] : chainId;
+    if (ref && isTronMainnetChainRef(ref)) return chainId.startsWith("tron:") ? chainId : `tron:${ref}`;
+  }
+  return TRON_WC_CHAIN_ID;
+}
+
+function listProviderSessions(provider: UniversalProviderInstance): WcSessionLike[] {
+  try {
+    const all = provider.client?.session?.getAll?.() as WcSessionLike[] | undefined;
+    if (Array.isArray(all) && all.length) return all;
+  } catch {
+    /* ignore */
+  }
+  return provider.session ? [provider.session as WcSessionLike] : [];
+}
+
+function bindActiveTronSession(provider: UniversalProviderInstance): {
+  session: WcSessionLike;
+  address: string;
+  chainId: string;
+} | null {
+  const sessions = listProviderSessions(provider);
+  for (const session of sessions) {
+    const address = extractTronAddressFromSession(session);
+    if (!address) continue;
+    const chainId = extractTronChainIdFromSession(session);
+    activeTronSession = session;
+    activeTronChainId = chainId;
+    try {
+      provider.session = session as typeof provider.session;
+    } catch {
+      /* getter-only in some builds; topic is still used below */
+    }
+    return { session, address, chainId };
+  }
+  return null;
+}
+
+function currentSession(provider: UniversalProviderInstance): WcSessionLike | null {
+  return activeTronSession ?? (provider.session as WcSessionLike | undefined) ?? null;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function getProvider(): Promise<UniversalProviderInstance> {
@@ -76,6 +168,7 @@ async function getProvider(): Promise<UniversalProviderInstance> {
   const returnUrl = typeof window !== "undefined" ? window.location.href : appUrl;
   sharedProvider = await UniversalProvider.init({
     projectId: getProjectId(),
+    customStoragePrefix: TRON_WC_STORAGE_PREFIX,
     metadata: {
       name: "FIU ID",
       description: "Web3 Identity Wallet Registry",
@@ -84,11 +177,11 @@ async function getProvider(): Promise<UniversalProviderInstance> {
         ? getWalletConnectIconUrls()
         : ["https://www.fiulink.com/apple-touch-icon.png"],
       redirect: {
-        // Origin-level universal redirect — full dashboard URLs confuse some wallets.
-        universal: appUrl || returnUrl,
+        universal: returnUrl || appUrl,
       },
     },
   });
+  bindActiveTronSession(sharedProvider);
   return sharedProvider;
 }
 
@@ -98,15 +191,16 @@ function buildSessionHandle(
 ): TronWalletConnectSessionHandle {
   return {
     address,
-    async signMessage(messageHex: string) {
-      const session = provider.session;
-      if (!session) throw new Error("WalletConnect session not active");
+    async signMessage(message: string) {
+      const session = currentSession(provider);
+      if (!session?.topic) throw new Error("WalletConnect session not active");
       const result = (await provider.client.request({
-        chainId: TRON_WC_CHAIN_ID,
+        chainId: activeTronChainId,
         topic: session.topic,
         request: {
           method: "tron_signMessage",
-          params: { address, message: messageHex },
+          // WalletConnect Tron JSON-RPC expects the original message string.
+          params: { address, message },
         },
       })) as { signature?: string } | string;
       if (typeof result === "string") return result;
@@ -114,14 +208,11 @@ function buildSessionHandle(
       throw new Error("WalletConnect signMessage returned no signature");
     },
     async signTransaction(transaction: unknown) {
-      const session = provider.session;
-      if (!session) throw new Error("WalletConnect session not active");
-      const sessionProperties = session.sessionProperties as
-        | { tron_method_version?: string }
-        | undefined;
-      const isV1 = sessionProperties?.tron_method_version === "v1";
+      const session = currentSession(provider);
+      if (!session?.topic) throw new Error("WalletConnect session not active");
+      const isV1 = session.sessionProperties?.tron_method_version === "v1";
       const result = await provider.client.request({
-        chainId: TRON_WC_CHAIN_ID,
+        chainId: activeTronChainId,
         topic: session.topic,
         request: {
           method: "tron_signTransaction",
@@ -135,9 +226,20 @@ function buildSessionHandle(
     },
     async disconnect() {
       try {
-        await provider.disconnect();
+        const session = currentSession(provider);
+        if (session?.topic && provider.client) {
+          await provider.client.disconnect({
+            topic: session.topic,
+            reason: { code: 6000, message: "User disconnected" },
+          });
+        } else {
+          await provider.disconnect();
+        }
       } finally {
+        activeTronSession = null;
+        activeTronChainId = TRON_WC_CHAIN_ID;
         clearTronWcPending();
+        clearTronWalletConnectUri();
       }
     },
   };
@@ -171,127 +273,211 @@ export function hasTronWcPending(): boolean {
     if (!raw) return false;
     const parsed = JSON.parse(raw) as { ts?: number };
     if (!parsed?.ts) return false;
-    // Expire after 15 minutes
     return Date.now() - parsed.ts < 15 * 60 * 1000;
   } catch {
     return false;
   }
 }
 
-/**
- * Try to hydrate an already-approved Tron WC session (e.g. after returning from Trust).
- */
-export async function tryRestoreTronWalletConnectSession(): Promise<TronWalletConnectSessionHandle | null> {
+export function hasPersistedTronWalletConnectSession(): boolean {
+  if (typeof window === "undefined") return false;
+  let storage: Storage | null = null;
   try {
-    const provider = await getProvider();
-    const session = provider.session;
-    if (!session) return null;
-    const address = extractAddressFromSession(session);
-    clearTronWcPending();
-    return buildSessionHandle(provider, address);
+    storage = window.localStorage;
   } catch {
-    return null;
+    return false;
   }
+  if (!storage) return false;
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (!key) continue;
+      if (!key.includes(TRON_WC_STORAGE_PREFIX)) continue;
+      if (!key.includes("session")) continue;
+      const value = storage.getItem(key);
+      if (!value) continue;
+      try {
+        const parsed = JSON.parse(value);
+        if (Array.isArray(parsed) && parsed.length > 0) return true;
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
 }
 
-/**
- * Mobile/desktop pairing that never opens AppKit. Emits `onUri` (and publishes
- * the global QR bus). On mobile, also deep-links Trust when no custom redirect
- * is installed on `window.__tronWalletConnectOnUri`.
- */
+export async function tryRestoreTronWalletConnectSession(options?: {
+  attempts?: number;
+  delayMs?: number;
+}): Promise<TronWalletConnectSessionHandle | null> {
+  const attempts = Math.max(1, options?.attempts ?? 1);
+  const delayMs = options?.delayMs ?? 400;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const provider = await getProvider();
+      const bound = bindActiveTronSession(provider);
+      if (bound) {
+        clearTronWcPending();
+        clearTronWalletConnectUri();
+        return buildSessionHandle(provider, bound.address);
+      }
+    } catch {
+      /* retry — session storage can lag after a mobile wallet return */
+    }
+    if (i < attempts - 1) await sleep(delayMs);
+  }
+  return null;
+}
+
+async function pollForTronSession(
+  provider: UniversalProviderInstance,
+  timeoutMs: number,
+  isCancelled: () => boolean
+): Promise<TronWalletConnectSessionHandle> {
+  const started = Date.now();
+  while (!isCancelled() && Date.now() - started < timeoutMs) {
+    const bound = bindActiveTronSession(provider);
+    if (bound) {
+      clearTronWcPending();
+      clearTronWalletConnectUri();
+      return buildSessionHandle(provider, bound.address);
+    }
+    await sleep(500);
+  }
+  throw new Error("Adapter connect timeout");
+}
+
 export async function connectTronWalletConnectWithUri(options?: {
   timeoutMs?: number;
-  /** When true, disconnect any existing session before pairing. */
   forceFresh?: boolean;
 }): Promise<TronWalletConnectSessionHandle> {
-  const timeoutMs = options?.timeoutMs ?? 180_000;
-  const provider = await getProvider();
+  if (inflightConnect) return inflightConnect;
 
-  if (options?.forceFresh && provider.session) {
-    try {
-      await provider.disconnect();
-    } catch {
-      /* continue */
-    }
-  } else if (provider.session) {
-    try {
-      const address = extractAddressFromSession(provider.session);
+  const run = (async () => {
+    const timeoutMs = options?.timeoutMs ?? 180_000;
+    const provider = await getProvider();
+    const pending = hasTronWcPending();
+
+    const existing = bindActiveTronSession(provider);
+    if (existing && !(options?.forceFresh && !pending)) {
       clearTronWcPending();
-      return buildSessionHandle(provider, address);
-    } catch {
-      /* fall through to fresh pairing */
+      clearTronWalletConnectUri();
+      return buildSessionHandle(provider, existing.address);
     }
-  }
 
-  const isMobile =
-    typeof navigator !== "undefined" &&
-    /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || "");
-
-  markTronWcPending();
-
-  const configuredOnUri =
-    typeof window !== "undefined"
-      ? (window as unknown as { __tronWalletConnectOnUri?: (uri: string) => void })
-          .__tronWalletConnectOnUri
-      : undefined;
-
-  const onUri = (uri: string) => {
-    const published = publishTronWalletConnectUri(uri);
-    if (!published) return;
-    if (typeof configuredOnUri === "function") {
-      configuredOnUri(published);
-      return;
+    if (options?.forceFresh && existing && !pending) {
+      try {
+        await provider.client.disconnect({
+          topic: existing.session.topic!,
+          reason: { code: 6000, message: "User disconnected" },
+        });
+      } catch {
+        /* continue pairing */
+      }
+      activeTronSession = null;
+      activeTronChainId = TRON_WC_CHAIN_ID;
     }
-    if (isMobile) {
-      const deepLink = buildTrustWalletConnectDeepLink(published);
-      if (deepLink) {
-        try {
-          window.location.assign(deepLink);
-        } catch {
-          /* QR overlay remains */
+
+    const isMobile =
+      typeof navigator !== "undefined" &&
+      /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || "");
+
+    markTronWcPending();
+
+    const configuredOnUri =
+      typeof window !== "undefined"
+        ? (window as unknown as { __tronWalletConnectOnUri?: (uri: string) => void })
+            .__tronWalletConnectOnUri
+        : undefined;
+
+    const onUri = (uri: string) => {
+      const published = publishTronWalletConnectUri(uri);
+      if (!published) return;
+      if (typeof configuredOnUri === "function") {
+        configuredOnUri(published);
+        return;
+      }
+      if (isMobile) {
+        const deepLink = buildTrustWalletConnectDeepLink(published);
+        if (deepLink) {
+          // Let the pairing overlay paint before leaving the tab.
+          window.setTimeout(() => {
+            try {
+              window.location.assign(deepLink);
+            } catch {
+              /* QR overlay remains */
+            }
+          }, 120);
         }
       }
-    }
-  };
+    };
 
-  provider.on("display_uri", onUri);
+    provider.on("display_uri", onUri);
 
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    let elapsed = 0;
-    const tick = 1000;
-    const timer = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      elapsed += tick;
-      if (elapsed >= timeoutMs) {
-        clearInterval(timer);
-        reject(new Error("Adapter connect timeout"));
-      }
-    }, tick);
-  });
+    let cancelled = false;
+    let timeoutTimer: ReturnType<typeof setInterval> | null = null;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      const started = Date.now();
+      timeoutTimer = setInterval(() => {
+        if (Date.now() - started >= timeoutMs) {
+          if (timeoutTimer) clearInterval(timeoutTimer);
+          reject(new Error("Adapter connect timeout"));
+        }
+      }, 1000);
+    });
 
-  try {
-    const namespaces = tronNamespaces();
-    const session = await Promise.race([
-      provider.connect({
-        // `namespaces` = required (fixes Trust iOS hang when Tron is optional-only)
-        namespaces,
-        optionalNamespaces: namespaces,
-      }),
-      timeoutPromise,
-    ]);
-
-    if (!session) {
-      throw new Error("WalletConnect returned an empty Tron session");
-    }
-    const address = extractAddressFromSession(session);
-    clearTronWcPending();
-    return buildSessionHandle(provider, address);
-  } finally {
     try {
-      provider.off("display_uri", onUri);
-    } catch {
-      /* ignore */
+      // Required hex alias matches current WalletConnect / Trust docs.
+      // Optional decimal alias covers wallets that migrated after Aug 2026.
+      const requiredNamespaces = tronNamespaces([TRON_WC_CHAIN_ID]);
+      const optionalNamespaces = tronNamespaces(TRON_WC_CHAIN_IDS);
+      const connectPromise = provider
+        .connect({
+          namespaces: requiredNamespaces,
+          optionalNamespaces,
+        })
+        .then((session) => {
+          const address = extractTronAddressFromSession(session as WcSessionLike);
+          if (!session || !address) {
+            throw new Error("WalletConnect returned an empty Tron session");
+          }
+          activeTronSession = session as WcSessionLike;
+          activeTronChainId = extractTronChainIdFromSession(session as WcSessionLike);
+          clearTronWcPending();
+          clearTronWalletConnectUri();
+          return buildSessionHandle(provider, address);
+        });
+
+      const pollPromise = pollForTronSession(provider, timeoutMs, () => cancelled).catch((err) => {
+        if (cancelled) return new Promise<TronWalletConnectSessionHandle>(() => undefined);
+        throw err;
+      });
+
+      const handle = await Promise.race([
+        connectPromise,
+        pollPromise,
+        timeoutPromise,
+      ]);
+      cancelled = true;
+      return handle;
+    } finally {
+      cancelled = true;
+      if (timeoutTimer) clearInterval(timeoutTimer);
+      try {
+        provider.off("display_uri", onUri);
+      } catch {
+        /* ignore */
+      }
     }
-    clearTronWalletConnectUri();
+  })();
+
+  inflightConnect = run;
+  try {
+    return await run;
+  } finally {
+    if (inflightConnect === run) inflightConnect = null;
   }
 }

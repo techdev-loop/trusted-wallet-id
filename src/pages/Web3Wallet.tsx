@@ -76,11 +76,16 @@ const Web3Wallet = () => {
             address = await tronWallet.connect("walletconnect", { forceFresh: true });
           } catch (wcError) {
             if (handle.navigatedRef.current) {
-              throw new Error(
-                "Opened your wallet for WalletConnect. Approve the connection, then return here and try again if needed."
-              );
+              try {
+                address = await tronWallet.connect("walletconnect");
+              } catch {
+                throw new Error(
+                  "Opened your wallet for WalletConnect. Approve the connection, then return here and try again if needed."
+                );
+              }
+            } else {
+              throw wcError;
             }
-            throw wcError;
           } finally {
             handle.cleanup();
           }

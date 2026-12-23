@@ -390,8 +390,21 @@ async function createTronWalletConnectProvider(): Promise<string> {
   }
 
   // Shared mobile-safe Tron WC path (requiredNamespaces, no second AppKit).
-  const { connectTronWalletConnectWithUri } = await import("@/lib/tron-walletconnect-mobile");
-  const session = await connectTronWalletConnectWithUri({ forceFresh: true, timeoutMs: 180_000 });
+  const {
+    connectTronWalletConnectWithUri,
+    hasTronWcPending,
+    tryRestoreTronWalletConnectSession,
+  } = await import("@/lib/tron-walletconnect-mobile");
+  const restored = await tryRestoreTronWalletConnectSession({
+    attempts: hasTronWcPending() ? 8 : 1,
+    delayMs: 400,
+  });
+  const session =
+    restored ??
+    (await connectTronWalletConnectWithUri({
+      forceFresh: !hasTronWcPending(),
+      timeoutMs: 180_000,
+    }));
   if (!session.address) {
     throw new Error("WalletConnect Tron connection succeeded but no wallet address was returned.");
   }
@@ -925,13 +938,8 @@ async function signTronMessage(message: string, address: string): Promise<string
   const walletConnectWallet = win.__tronWalletConnectWallet;
   if (walletConnectWallet) {
     try {
-      // Convert message to hex for Tron
-      const messageHex = Array.from(new TextEncoder().encode(message))
-        .map(b => b.toString(16).padStart(2, "0"))
-        .join("");
-      
-      // Sign message using WalletConnect wallet
-      const signature = await walletConnectWallet.signMessage(messageHex);
+      // WalletConnect Tron JSON-RPC expects the original message string.
+      const signature = await walletConnectWallet.signMessage(message);
       
       if (!signature || signature.length < 16) {
         throw new Error(`WalletConnect signature is invalid (length: ${signature.length})`);
