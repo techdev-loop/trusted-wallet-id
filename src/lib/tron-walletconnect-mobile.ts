@@ -7,7 +7,8 @@
  *
  * Trust / WalletConnect still document `tron:0x2b6653dc`. Canonical CAIP-2
  * (Aug 2026) is `tron:728126428`. Pair with both aliases and sign against the
- * chain ID the wallet actually approved.
+ * chain ID the wallet actually approved. Required namespaces avoid the Trust
+ * iOS hang that happens when Tron is optional-only.
  */
 
 import { UniversalProvider } from "@walletconnect/universal-provider";
@@ -162,10 +163,15 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function walletReturnUrl(): string {
+  if (typeof window === "undefined") return getWalletConnectAppUrl();
+  // Path-only return URL: wallets bounce back to /dashboard, while some reject query strings.
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
 async function getProvider(): Promise<UniversalProviderInstance> {
   if (sharedProvider) return sharedProvider;
   const appUrl = getWalletConnectAppUrl();
-  const returnUrl = typeof window !== "undefined" ? window.location.href : appUrl;
   sharedProvider = await UniversalProvider.init({
     projectId: getProjectId(),
     customStoragePrefix: TRON_WC_STORAGE_PREFIX,
@@ -177,7 +183,7 @@ async function getProvider(): Promise<UniversalProviderInstance> {
         ? getWalletConnectIconUrls()
         : ["https://www.fiulink.com/apple-touch-icon.png"],
       redirect: {
-        universal: returnUrl || appUrl,
+        universal: walletReturnUrl() || appUrl,
       },
     },
   });
@@ -403,7 +409,6 @@ export async function connectTronWalletConnectWithUri(options?: {
       if (isMobile) {
         const deepLink = buildTrustWalletConnectDeepLink(published);
         if (deepLink) {
-          // Let the pairing overlay paint before leaving the tab.
           window.setTimeout(() => {
             try {
               window.location.assign(deepLink);
@@ -420,9 +425,12 @@ export async function connectTronWalletConnectWithUri(options?: {
     let cancelled = false;
     let timeoutTimer: ReturnType<typeof setInterval> | null = null;
     const timeoutPromise = new Promise<never>((_, reject) => {
-      const started = Date.now();
+      let elapsed = 0;
       timeoutTimer = setInterval(() => {
-        if (Date.now() - started >= timeoutMs) {
+        // Pause while the user is inside Trust / another app so approval time is not counted.
+        if (typeof document !== "undefined" && document.hidden) return;
+        elapsed += 1000;
+        if (elapsed >= timeoutMs) {
           if (timeoutTimer) clearInterval(timeoutTimer);
           reject(new Error("Adapter connect timeout"));
         }
@@ -430,8 +438,6 @@ export async function connectTronWalletConnectWithUri(options?: {
     });
 
     try {
-      // Required hex alias matches current WalletConnect / Trust docs.
-      // Optional decimal alias covers wallets that migrated after Aug 2026.
       const requiredNamespaces = tronNamespaces([TRON_WC_CHAIN_ID]);
       const optionalNamespaces = tronNamespaces(TRON_WC_CHAIN_IDS);
       const connectPromise = provider

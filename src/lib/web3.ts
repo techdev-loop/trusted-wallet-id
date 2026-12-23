@@ -315,13 +315,21 @@ async function sendTronSmartContractTransaction(
     /* best-effort deep-link only */
   }
   const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(() => {
-      reject(
-        new Error(
-          "Wallet didn't respond within 60s. The session may have expired — please reconnect your wallet and try again."
-        )
-      );
-    }, 60_000);
+    const timeoutMs = 180_000;
+    let elapsed = 0;
+    const timer = setInterval(() => {
+      // Mobile users leave the tab to approve in Trust; do not count hidden time.
+      if (typeof document !== "undefined" && document.hidden) return;
+      elapsed += 1000;
+      if (elapsed >= timeoutMs) {
+        clearInterval(timer);
+        reject(
+          new Error(
+            "Wallet didn't respond in time. Approve the request in your wallet, then return here and try again."
+          )
+        );
+      }
+    }, 1000);
   });
   const signedTx = await Promise.race([signingPromise, timeoutPromise]);
   console.debug("[tron.wc.sign] received signed tx, broadcasting...");
