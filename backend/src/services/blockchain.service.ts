@@ -1,5 +1,6 @@
 import { ethers } from "ethers";
 import { TronWeb } from "tronweb";
+import { AnchorProvider, Program, type Idl, type Wallet } from "@coral-xyz/anchor";
 import { walletDb } from "../db/pool.js";
 import { HttpError } from "../lib/http-error.js";
 import { StatusCodes } from "http-status-codes";
@@ -540,22 +541,35 @@ export async function registerWalletPayment(verification: TransactionVerificatio
   }
 
   // Create wallet link if it doesn't exist
-  const walletLinkResult = await walletDb.query<{ id: string }>(
-    `
-      INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain, contract_address, registration_method, linked_at)
-      VALUES ($1, $2, '', 'active', $3, $4, 'smart_contract', NOW())
-      ON CONFLICT (wallet_address)
-      DO UPDATE SET 
-        link_status = 'active',
-        chain = EXCLUDED.chain,
-        contract_address = EXCLUDED.contract_address,
-        registration_method = 'smart_contract',
-        linked_at = NOW(),
-        unlinked_at = NULL
-      RETURNING id
-    `,
-    [walletUserId, normalizedAddress, chain, config.contractAddress]
-  );
+  let walletLinkResult: { rows: Array<{ id: string }> };
+  try {
+    walletLinkResult = await walletDb.query<{ id: string }>(
+      `
+        INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain, contract_address, registration_method, linked_at)
+        VALUES ($1, $2, '', 'active', $3, $4, 'smart_contract', NOW())
+        RETURNING id
+      `,
+      [walletUserId, normalizedAddress, chain, config.contractAddress]
+    );
+  } catch (error) {
+    const code = error && typeof error === "object" ? (error as { code?: string }).code : undefined;
+    if (code !== "23505") throw error;
+    walletLinkResult = await walletDb.query<{ id: string }>(
+      `
+        UPDATE wallet_links
+        SET link_status = 'active',
+            chain = $3,
+            contract_address = $4,
+            registration_method = 'smart_contract',
+            linked_at = NOW(),
+            unlinked_at = NULL
+        WHERE wallet_address = $2
+          AND (chain = $3 OR chain IS NULL)
+        RETURNING id
+      `,
+      [walletUserId, normalizedAddress, chain, config.contractAddress]
+    );
+  }
 
   const walletLinkId = walletLinkResult.rows[0].id;
 
@@ -611,8 +625,6 @@ export async function isWalletVerified(walletAddress: string, chain: Chain): Pro
     } else if (chain === "solana") {
       // Solana uses @solana/web3.js
       const { Connection, PublicKey } = await import('@solana/web3.js');
-      const { Program, AnchorProvider } = await import("@coral-xyz/anchor");
-      
       // Solana program ID - FIXED: This is the actual program ID, not the registry account
       // The registry account address is stored in config.contractAddress
       const SOLANA_PROGRAM_ID = new PublicKey('89vyAibLWsQ22zaPZ2vnLKSGeFF3STqzb62ZooUPrQ6N');
@@ -643,9 +655,14 @@ export async function isWalletVerified(walletAddress: string, chain: Chain): Pro
       const walletPubkey = new PublicKey(walletAddress);
       
       // Create a read-only provider for view calls
+      const readonlyWallet = {
+        publicKey: PublicKey.default,
+        signTransaction: async <T,>(transaction: T) => transaction,
+        signAllTransactions: async <T,>(transactions: T[]) => transactions
+      } as Wallet;
       const provider = new AnchorProvider(
         connection,
-        { publicKey: PublicKey.default } as any,
+        readonlyWallet,
         { commitment: "confirmed" }
       );
       
@@ -655,7 +672,7 @@ export async function isWalletVerified(walletAddress: string, chain: Chain): Pro
         idl.address = programId.toBase58();
       }
       
-      const program = new (Program as any)(idl, programId, provider);
+      const program = new Program(idl as Idl, provider);
       
       try {
         const result = await program.methods

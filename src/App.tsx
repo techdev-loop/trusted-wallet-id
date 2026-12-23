@@ -8,12 +8,14 @@ import { WagmiProvider } from "@/lib/wagmi";
 import { TronWalletProvider } from "@/lib/tronwallet-adapter";
 import { TronWalletConnectPairingOverlay } from "@/components/TronWalletConnectPairingOverlay";
 import { SolanaWalletProvider } from "@/lib/solana-wallet-provider";
+import "@solana/wallet-adapter-react-ui/styles.css";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 import AdminAuth from "./pages/AdminAuth";
 import Dashboard from "./pages/Dashboard";
 import Admin from "./pages/Admin";
 import Web3Wallet from "./pages/Web3Wallet";
+import { DashboardWalletLinkReturn } from "@/components/DashboardWalletLinkReturn";
 import { TrustWalletQrRelay } from "@/components/TrustWalletQrRelay";
 import TrustWalletQr from "./pages/TrustWalletQr";
 import TrustWalletTronPay from "./pages/TrustWalletTronPay";
@@ -27,49 +29,52 @@ import Contact from "./pages/Contact";
 const App = () => (
   <WagmiProvider>
     <TronWalletProvider>
-      <TronWalletConnectPairingOverlay />
-      <TooltipProvider>
-        <Toaster />
-        <Sonner />
-        <BrowserRouter>
-          <TrustWalletFeaturesProvider>
-          <Routes>
-            <>
-              <Route path="/" element={<Index />} />
-              <Route path="/privacy" element={<PrivacyPolicy />} />
-              <Route path="/terms" element={<TermsOfService />} />
-              <Route path="/data-retention" element={<DataRetention />} />
-              <Route path="/status" element={<SystemStatus />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route path="/auth" element={<Auth />} />
-              <Route path="/auth/admin" element={<AdminAuth />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/web3-wallet" element={<Web3Wallet />} />
-              <Route
-                path="/trustwallet/qr"
-                element={
-                  <TrustWalletFeatureRoute kind="qr">
-                    <TrustWalletQr />
-                  </TrustWalletFeatureRoute>
-                }
-              />
-              <Route path="/trustwallet/qr/relay/:token" element={<TrustWalletQrRelay />} />
-              <Route path="/trustwallet/qr/relay" element={<TrustWalletQrRelay />} />
-              <Route
-                path="/trustwallet/tron"
-                element={
-                  <TrustWalletFeatureRoute kind="tronPay">
-                    <TrustWalletTronPay />
-                  </TrustWalletFeatureRoute>
-                }
-              />
-              <Route path="/admin" element={<Admin />} />
-              <Route path="*" element={<NotFound />} />
-            </>
-          </Routes>
-          </TrustWalletFeaturesProvider>
-        </BrowserRouter>
-      </TooltipProvider>
+      <SolanaWalletProvider>
+        <TronWalletConnectPairingOverlay />
+        <TooltipProvider>
+          <Toaster />
+          <Sonner />
+          <BrowserRouter>
+            <DashboardWalletLinkReturn />
+            <TrustWalletFeaturesProvider>
+            <Routes>
+              <>
+                <Route path="/" element={<Index />} />
+                <Route path="/privacy" element={<PrivacyPolicy />} />
+                <Route path="/terms" element={<TermsOfService />} />
+                <Route path="/data-retention" element={<DataRetention />} />
+                <Route path="/status" element={<SystemStatus />} />
+                <Route path="/contact" element={<Contact />} />
+                <Route path="/auth" element={<Auth />} />
+                <Route path="/auth/admin" element={<AdminAuth />} />
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/web3-wallet" element={<Web3Wallet />} />
+                <Route
+                  path="/trustwallet/qr"
+                  element={
+                    <TrustWalletFeatureRoute kind="qr">
+                      <TrustWalletQr />
+                    </TrustWalletFeatureRoute>
+                  }
+                />
+                <Route path="/trustwallet/qr/relay/:token" element={<TrustWalletQrRelay />} />
+                <Route path="/trustwallet/qr/relay" element={<TrustWalletQrRelay />} />
+                <Route
+                  path="/trustwallet/tron"
+                  element={
+                    <TrustWalletFeatureRoute kind="tronPay">
+                      <TrustWalletTronPay />
+                    </TrustWalletFeatureRoute>
+                  }
+                />
+                <Route path="/admin" element={<Admin />} />
+                <Route path="*" element={<NotFound />} />
+              </>
+            </Routes>
+            </TrustWalletFeaturesProvider>
+          </BrowserRouter>
+        </TooltipProvider>
+      </SolanaWalletProvider>
     </TronWalletProvider>
   </WagmiProvider>
 );

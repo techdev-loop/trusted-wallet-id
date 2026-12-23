@@ -24,12 +24,15 @@ vi.mock("../services/admin-wallets.service.js", () => ({
   recordWalletLinkApproval: mocks.recordWalletLinkApproval
 }));
 
+import { errorHandler } from "../middleware/error-handler.js";
 import { walletRoutes } from "./wallet.routes.js";
+import { TronWeb, Trx } from "tronweb";
 
 describe("POST /wallet/link/record-approval", () => {
   const app = express();
   app.use(express.json());
   app.use("/wallet", walletRoutes);
+  app.use(errorHandler);
 
   beforeEach(() => {
     mocks.recordWalletLinkApproval.mockReset();
@@ -85,3 +88,94 @@ describe("POST /wallet/link/record-approval", () => {
     expect(mocks.recordWalletLinkApproval).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /wallet/link/initiate and /confirm", () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/wallet", walletRoutes);
+  app.use(errorHandler);
+
+  beforeEach(() => {
+    mocks.identityDbQuery.mockReset();
+    mocks.walletDbQuery.mockReset();
+  });
+
+  it("rejects an Ethereum address when linking Tron", async () => {
+    mocks.identityDbQuery.mockResolvedValueOnce({
+      rows: [{ verification_status: "pending" }]
+    });
+
+    const response = await request(app).post("/wallet/link/initiate").send({
+      walletAddress: "0x22fe7e4bd4e3d8edbe16f63e36abae1cf55f425b",
+      chain: "tron"
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/Tron T/);
+    expect(mocks.walletDbQuery).not.toHaveBeenCalled();
+  });
+
+  it("confirms a Tron link only when the signature matches the T-address", async () => {
+    const privateKey = "11".repeat(32);
+    const walletAddress = TronWeb.address.fromPrivateKey(privateKey) as string;
+    const nonce = "nonce-123";
+    const message = [
+      "FIUlink wallet verification",
+      `Wallet: ${walletAddress}`,
+      `Nonce: ${nonce}`,
+      "Sign to confirm that this self-custody wallet is linked to your verified identity."
+    ].join("\n");
+    const signature = Trx.signMessageV2(message, privateKey);
+
+    mocks.walletDbQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "link-tron-1",
+          user_id: "user-123",
+          wallet_address: walletAddress,
+          message_nonce: nonce,
+          chain: "tron"
+        }
+      ]
+    });
+    mocks.identityDbQuery.mockResolvedValueOnce({
+      rows: [{ verification_status: "pending" }]
+    });
+    mocks.walletDbQuery.mockResolvedValueOnce({ rows: [] });
+
+    const response = await request(app).post("/wallet/link/confirm").send({
+      walletAddress,
+      signature,
+      chain: "tron"
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.signatureVerified).toBe(true);
+    expect(response.body.status).toBe("pending_verification");
+  });
+
+  it("rejects a Tron confirm with a forged signature", async () => {
+    const walletAddress = "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb";
+    mocks.walletDbQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "link-tron-2",
+          user_id: "user-123",
+          wallet_address: walletAddress,
+          message_nonce: "nonce-456",
+          chain: "tron"
+        }
+      ]
+    });
+
+    const response = await request(app).post("/wallet/link/confirm").send({
+      walletAddress,
+      signature: "ab".repeat(65),
+      chain: "tron"
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/signature verification failed/i);
+  });
+});
+

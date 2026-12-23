@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -30,6 +30,12 @@ import { useWagmiWallet } from "@/lib/wagmi-hooks";
 import { useSolanaWallet } from "@/lib/solana-wallet-hooks";
 import { useTronWallet } from "@/lib/tronwallet-adapter";
 import { hasTronWcPending } from "@/lib/tron-walletconnect-mobile";
+import { assertAddressMatchesChain, isTronAddress } from "@/lib/wallet-address";
+import {
+  clearDashboardPayReady,
+  markDashboardPayReady,
+  readDashboardPayReady,
+} from "@/lib/dashboard-pay-ready";
 import { resolveTronWalletAdapterFromModalId } from "@/lib/tron-wallet-modal-map";
 import { connectAdminTronWallet } from "@/lib/connect-admin-tron-wallet";
 import {
@@ -38,6 +44,11 @@ import {
   markDashboardTronLinkPending,
   readDashboardTronLinkPending,
 } from "@/lib/dashboard-tron-link-pending";
+import {
+  clearDashboardEvmLinkPending,
+  markDashboardEvmLinkPending,
+  readDashboardEvmLinkPending,
+} from "@/lib/dashboard-evm-link-pending";
 import { WalletSelectModal } from "@/components/WalletSelectModal";
 import FIUlinkAppShell from "@/components/landing/FIUlinkAppShell";
 import {
@@ -145,6 +156,7 @@ const Dashboard = () => {
   const session = getSession();
   const canAccessAdmin = session?.user.role === "admin" || session?.user.role === "compliance";
   const tronLinkResumeStarted = useRef(false);
+  const evmLinkResumeStarted = useRef(false);
 
   const loadDashboard = async () => {
     try {
@@ -178,6 +190,14 @@ const Dashboard = () => {
     if (!s?.token) {
       navigate("/auth");
       return;
+    }
+
+    const payReady = readDashboardPayReady();
+    if (payReady) {
+      setSelectedChain(payReady.chain);
+      setWalletAddress(payReady.walletAddress);
+      setPaymentReadyToPay(true);
+      setActiveTab("wallets");
     }
 
     void loadDashboard();
@@ -277,19 +297,34 @@ const Dashboard = () => {
   const solanaWallet = useSolanaWallet();
   const tronWallet = useTronWallet();
 
-  const completeWalletLinkAfterConnect = async (normalizedAddress: string, chain: Chain) => {
-    setWalletAddress(normalizedAddress);
+  const revealPayUsdt = useCallback((chain: Chain, address: string) => {
+    setSelectedChain(chain);
+    setWalletAddress(address);
+    setPaymentReadyToPay(true);
+    setActiveTab("wallets");
+    markDashboardPayReady(chain, address);
+    window.setTimeout(() => {
+      document.getElementById("dashboard-pay-usdt")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 50);
+  }, []);
+
+  const completeWalletLinkAfterConnect = useCallback(async (normalizedAddress: string, chain: Chain) => {
+    const linkedAddress = assertAddressMatchesChain(normalizedAddress, chain);
+    setWalletAddress(linkedAddress);
     void notifyDashboardEvent({
       event: "wallet_connected",
       chain,
-      walletAddress: normalizedAddress
+      walletAddress: linkedAddress
     });
 
     const initiateResponse = await apiRequest<{ messageToSign: string }>("/wallet/link/initiate", {
       method: "POST",
       auth: true,
       body: {
-        walletAddress: normalizedAddress,
+        walletAddress: linkedAddress,
         chain
       }
     });
@@ -311,19 +346,22 @@ const Dashboard = () => {
       method: "POST",
       auth: true,
       body: {
-        walletAddress: normalizedAddress,
+        walletAddress: linkedAddress,
         signature: signedMessage,
         chain
       }
     });
-    setPaymentReadyToPay(true);
+    revealPayUsdt(chain, linkedAddress);
     if (chain === "tron") {
       clearDashboardTronLinkPending();
+    }
+    if (chain === "ethereum" || chain === "bsc") {
+      clearDashboardEvmLinkPending();
     }
     void notifyDashboardEvent({
       event: "wallet_verified",
       chain,
-      walletAddress: normalizedAddress
+      walletAddress: linkedAddress
     });
 
     toast.success(
@@ -332,7 +370,7 @@ const Dashboard = () => {
         : "Wallet verified. It will become active once KYC is verified."
     );
     await loadDashboard();
-  };
+  }, [effectiveKycStatus, revealPayUsdt, solanaWallet, tronWallet, wagmiWallet]);
 
   const handleConnectAndSignWallet = async (_method: WalletConnectionMethod, walletId?: string) => {
     try {
@@ -342,12 +380,13 @@ const Dashboard = () => {
       let normalizedAddress: string;
 
       if (selectedChain === "ethereum" || selectedChain === "bsc") {
+        markDashboardEvmLinkPending(selectedChain);
         normalizedAddress = await wagmiWallet.connectWallet(selectedChain);
       } else if (selectedChain === "tron") {
         markDashboardTronLinkPending(walletId);
         const selectedTronAdapter = resolveTronWalletAdapterFromModalId(walletId);
 
-        if (!selectedTronAdapter && tronWallet.isConnected && tronWallet.address) {
+        if (!selectedTronAdapter && tronWallet.isConnected && tronWallet.address && isTronAddress(tronWallet.address)) {
           normalizedAddress = tronWallet.address;
         } else {
           const result = await connectAdminTronWallet(tronWallet, walletId);
@@ -379,14 +418,28 @@ const Dashboard = () => {
         message.includes("User rejected") || message.includes("user rejected");
       const waitingForWalletReturn =
         hasTronWcPending() ||
-        /approve|return here|opened your wallet/i.test(message);
+        /timed out|return here|opened your wallet|approve the (tron )?connection/i.test(message);
       if (selectedChain === "tron" && hasDashboardTronLinkPending() && !rejected && waitingForWalletReturn) {
-        toast.message("Approve the Tron connection in your wallet, then return to this tab.");
+        toast.message("Approve the Tron connection in your wallet, then return to this dashboard.");
+        return;
+      }
+
+      const waitingForEvmReturn = /timed out|return here|opened your wallet|approve the connection/i.test(message);
+      if (
+        (selectedChain === "ethereum" || selectedChain === "bsc") &&
+        readDashboardEvmLinkPending() &&
+        !rejected &&
+        waitingForEvmReturn
+      ) {
+        toast.message("Approve the connection in your wallet, then return to this dashboard.");
         return;
       }
 
       if (selectedChain === "tron") {
         clearDashboardTronLinkPending();
+      }
+      if (selectedChain === "ethereum" || selectedChain === "bsc") {
+        clearDashboardEvmLinkPending();
       }
       void notifyDashboardEvent({
         event: "wallet_flow_failed",
@@ -409,8 +462,8 @@ const Dashboard = () => {
     if (!pending) return;
     setSelectedChain("tron");
 
-    if (!tronWallet.address) {
-      if (hasTronWcPending()) {
+    if (!tronWallet.address || !isTronAddress(tronWallet.address)) {
+      if (!processingWallet && (hasTronWcPending() || pending)) {
         void tronWallet.connect("walletconnect").catch(() => undefined);
       }
       return;
@@ -424,6 +477,7 @@ const Dashboard = () => {
         setIsWalletModalOpen(false);
         await completeWalletLinkAfterConnect(tronWallet.address as string, "tron");
       } catch (error) {
+        tronLinkResumeStarted.current = false;
         const message =
           error instanceof ApiError
             ? error.message
@@ -435,7 +489,43 @@ const Dashboard = () => {
         setProcessingWallet(false);
       }
     })();
-  }, [tronWallet.address, tronWallet.isConnected, processingWallet]);
+  }, [completeWalletLinkAfterConnect, processingWallet, tronWallet]);
+
+  // After a mobile ETH/BSC wallet round-trip, finish sign+link on dashboard for 10 USDT pay.
+  useEffect(() => {
+    const pending = readDashboardEvmLinkPending();
+    if (!pending) return;
+    setSelectedChain(pending.chain);
+
+    if (!wagmiWallet.address) return;
+    if (evmLinkResumeStarted.current || processingWallet) return;
+
+    evmLinkResumeStarted.current = true;
+    void (async () => {
+      try {
+        setProcessingWallet(true);
+        setIsWalletModalOpen(false);
+        const normalizedAddress = await wagmiWallet.connectWallet(pending.chain);
+        await completeWalletLinkAfterConnect(normalizedAddress, pending.chain);
+      } catch (error) {
+        evmLinkResumeStarted.current = false;
+        const message =
+          error instanceof ApiError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : "Failed to finish wallet verification";
+        const rejected =
+          message.includes("User rejected") || message.includes("user rejected");
+        if (rejected) {
+          clearDashboardEvmLinkPending();
+        }
+        toast.error(message);
+      } finally {
+        setProcessingWallet(false);
+      }
+    })();
+  }, [completeWalletLinkAfterConnect, processingWallet, wagmiWallet]);
 
   const handlePayUsdt = async () => {
     if (!walletAddress) {
@@ -556,6 +646,7 @@ const Dashboard = () => {
         amountUsdt: 10
       });
       setPaymentReadyToPay(false);
+      clearDashboardPayReady();
       await loadDashboard();
     } catch (error) {
       console.error(`[Payment] Payment process failed:`, error);
@@ -612,6 +703,7 @@ const Dashboard = () => {
       setMessageToSign("");
       setSignature("");
       setPaymentReadyToPay(false);
+      clearDashboardPayReady();
       await loadDashboard();
     } catch (error) {
       const message = error instanceof ApiError ? error.message : "Failed to remove wallet connection";
@@ -821,7 +913,16 @@ const Dashboard = () => {
                           key={chain}
                           variant={selectedChain === chain ? "accent" : "outline"}
                           className="h-auto py-3"
-                          onClick={() => setSelectedChain(chain)}
+                          onClick={() => {
+                            setSelectedChain(chain);
+                            const payReady = readDashboardPayReady();
+                            if (payReady && payReady.chain === chain) {
+                              setPaymentReadyToPay(true);
+                              setWalletAddress(payReady.walletAddress);
+                            } else {
+                              setPaymentReadyToPay(false);
+                            }
+                          }}
                           type="button"
                         >
                           <span className="font-semibold capitalize text-sm">
@@ -890,6 +991,7 @@ const Dashboard = () => {
                     </Button>
                     {paymentReadyToPay && (
                       <Button
+                        id="dashboard-pay-usdt"
                         variant="accent"
                         onClick={handlePayUsdt}
                         disabled={processingWallet}

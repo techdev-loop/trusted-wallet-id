@@ -19,6 +19,21 @@ export default defineConfig(({ mode }) => ({
       // Polyfill Buffer for browser environments
       buffer: "buffer",
     },
+    // WalletConnectAdapter nests Reown 1.7.x while the app uses 1.8.x.
+    // Two copies register the same custom elements against different
+    // controller stores, which leaves the WalletConnect window empty.
+    dedupe: [
+      "@reown/appkit",
+      "@reown/appkit-adapter-wagmi",
+      "@reown/appkit-common",
+      "@reown/appkit-controllers",
+      "@reown/appkit-pay",
+      "@reown/appkit-polyfills",
+      "@reown/appkit-scaffold-ui",
+      "@reown/appkit-ui",
+      "@reown/appkit-utils",
+      "@reown/appkit-wallet",
+    ],
   },
   define: {
     // Polyfill Buffer and global for browser environments

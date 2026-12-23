@@ -1,22 +1,28 @@
 import { randomUUID } from "crypto";
 import { Router } from "express";
-import { verifyMessage } from "ethers";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
 import { identityDb, walletDb } from "../db/pool.js";
 import { HttpError } from "../lib/http-error.js";
+import {
+  assertWalletAddressForChain,
+  verifyWalletLinkSignature,
+  type WalletLinkChain
+} from "../lib/wallet-signature.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { recordWalletLinkApproval } from "../services/admin-wallets.service.js";
 
+const chainSchema = z.enum(["ethereum", "bsc", "tron", "solana"]);
+
 const initiateSchema = z.object({
   walletAddress: z.string().min(16),
-  chain: z.enum(["ethereum", "bsc", "tron", "solana"]).optional()
+  chain: chainSchema.optional()
 });
 
 const confirmSchema = z.object({
   walletAddress: z.string().min(16),
   signature: z.string().min(16),
-  chain: z.enum(["ethereum", "bsc", "tron", "solana"]).optional()
+  chain: chainSchema.optional()
 });
 
 const recordApprovalSchema = z.object({
@@ -28,6 +34,19 @@ const recordApprovalSchema = z.object({
 
 const router = Router();
 
+function resolveChain(chain: WalletLinkChain | undefined): WalletLinkChain {
+  return chain ?? "ethereum";
+}
+
+function normalizeOrThrow(chain: WalletLinkChain, walletAddress: string): string {
+  try {
+    return assertWalletAddressForChain(chain, walletAddress);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Invalid wallet address";
+    throw new HttpError(message, StatusCodes.BAD_REQUEST);
+  }
+}
+
 function buildVerificationMessage(walletAddress: string, nonce: string): string {
   return [
     "FIUlink wallet verification",
@@ -35,6 +54,27 @@ function buildVerificationMessage(walletAddress: string, nonce: string): string 
     `Nonce: ${nonce}`,
     "Sign to confirm that this self-custody wallet is linked to your verified identity."
   ].join("\n");
+}
+
+async function findWalletLink(walletAddress: string, chain: WalletLinkChain) {
+  const result = await walletDb.query<{
+    id: string;
+    user_id: string;
+    wallet_address: string;
+    message_nonce: string;
+    chain: string | null;
+  }>(
+    `
+      SELECT id, user_id, wallet_address, message_nonce, chain
+      FROM wallet_links
+      WHERE wallet_address = $1
+        AND (chain = $2 OR chain IS NULL)
+      ORDER BY CASE WHEN chain = $2 THEN 0 ELSE 1 END
+      LIMIT 1
+    `,
+    [walletAddress, chain]
+  );
+  return result.rows[0] ?? null;
 }
 
 router.post("/link/initiate", requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -65,36 +105,67 @@ router.post("/link/initiate", requireAuth, async (req: AuthenticatedRequest, res
     );
   }
 
-  // Get chain from request body (optional, defaults to ethereum for backward compatibility)
-  const chain = (req.body as { chain?: string })?.chain || "ethereum";
-  
-  // Normalize address: Tron addresses are base58 (case-sensitive), EVM addresses are hex (lowercase)
-  const normalizedAddress = (chain === "tron" || chain === "solana") 
-    ? parsed.data.walletAddress 
-    : parsed.data.walletAddress.toLowerCase();
+  const chain = resolveChain(parsed.data.chain);
+  const normalizedAddress = normalizeOrThrow(chain, parsed.data.walletAddress);
   const nonce = randomUUID();
 
-  const upsertResult = await walletDb.query<{ id: string }>(
-    `
-      INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain)
-      VALUES ($1, $2, $3, 'pending_signature', $4)
-      ON CONFLICT (wallet_address)
-      DO UPDATE
-      SET user_id = EXCLUDED.user_id,
-          message_nonce = EXCLUDED.message_nonce,
-          link_status = 'pending_signature',
-          chain = EXCLUDED.chain,
-          unlinked_at = NULL
-      RETURNING id
-    `,
-    [req.user.sub, normalizedAddress, nonce, chain]
-  );
+  const existing = await findWalletLink(normalizedAddress, chain);
+  let walletLinkId: string;
 
-  // Build message with original address format (not normalized for display)
-  const message = buildVerificationMessage(parsed.data.walletAddress, nonce);
+  if (existing) {
+    const updated = await walletDb.query<{ id: string }>(
+      `
+        UPDATE wallet_links
+        SET user_id = $2,
+            message_nonce = $3,
+            link_status = 'pending_signature',
+            chain = $4,
+            unlinked_at = NULL
+        WHERE id = $1
+        RETURNING id
+      `,
+      [existing.id, req.user.sub, nonce, chain]
+    );
+    walletLinkId = updated.rows[0].id;
+  } else {
+    try {
+      const inserted = await walletDb.query<{ id: string }>(
+        `
+          INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain)
+          VALUES ($1, $2, $3, 'pending_signature', $4)
+          RETURNING id
+        `,
+        [req.user.sub, normalizedAddress, nonce, chain]
+      );
+      walletLinkId = inserted.rows[0].id;
+    } catch (error) {
+      const code = error && typeof error === "object" ? (error as { code?: string }).code : undefined;
+      if (code !== "23505") throw error;
+      const conflicted = await findWalletLink(normalizedAddress, chain);
+      if (!conflicted) {
+        throw new HttpError("Wallet is already linked on another chain record", StatusCodes.CONFLICT);
+      }
+      const updated = await walletDb.query<{ id: string }>(
+        `
+          UPDATE wallet_links
+          SET user_id = $2,
+              message_nonce = $3,
+              link_status = 'pending_signature',
+              chain = $4,
+              unlinked_at = NULL
+          WHERE id = $1
+          RETURNING id
+        `,
+        [conflicted.id, req.user.sub, nonce, chain]
+      );
+      walletLinkId = updated.rows[0].id;
+    }
+  }
+
+  const message = buildVerificationMessage(parsed.data.walletAddress.trim(), nonce);
 
   res.status(StatusCodes.OK).json({
-    walletLinkId: upsertResult.rows[0].id,
+    walletLinkId,
     walletAddress: normalizedAddress,
     messageToSign: message
   });
@@ -110,35 +181,10 @@ router.post("/link/confirm", requireAuth, async (req: AuthenticatedRequest, res)
     throw new HttpError("Unauthorized", StatusCodes.UNAUTHORIZED);
   }
 
-  const chain = parsed.data.chain || "ethereum";
-  
-  // Normalize address: Tron addresses are base58 (case-sensitive), EVM addresses are hex (lowercase)
-  const normalizedAddress = (chain === "tron" || chain === "solana")
-    ? parsed.data.walletAddress
-    : parsed.data.walletAddress.toLowerCase();
-  
-  // For Tron/Solana, we need to query with case-sensitive address
-  // For EVM chains, addresses are stored lowercase
-  const queryAddress = (chain === "tron" || chain === "solana")
-    ? parsed.data.walletAddress
-    : normalizedAddress;
-  
-  const walletResult = await walletDb.query<{
-    id: string;
-    user_id: string;
-    wallet_address: string;
-    message_nonce: string;
-  }>(
-    `
-      SELECT id, user_id, wallet_address, message_nonce
-      FROM wallet_links
-      WHERE wallet_address = $1
-      LIMIT 1
-    `,
-    [queryAddress]
-  );
+  const chain = resolveChain(parsed.data.chain);
+  const normalizedAddress = normalizeOrThrow(chain, parsed.data.walletAddress);
 
-  const walletLink = walletResult.rows[0];
+  const walletLink = await findWalletLink(normalizedAddress, chain);
   if (!walletLink || walletLink.user_id !== req.user.sub) {
     throw new HttpError("Wallet link request not found", StatusCodes.NOT_FOUND);
   }
@@ -146,22 +192,16 @@ router.post("/link/confirm", requireAuth, async (req: AuthenticatedRequest, res)
   // IMPORTANT:
   // EVM signature verification is message-string sensitive.
   // Frontend signs with the address string it sends in request body (often checksum case).
-  // If we rebuild the message using a lowercased DB address, recovered signature mismatches.
-  const message = buildVerificationMessage(parsed.data.walletAddress, walletLink.message_nonce);
-  
-  // Verify signature based on chain
-  if (chain === "tron" || chain === "solana") {
-    // For Tron and Solana, signature verification requires chain-specific libraries
-    // For now, we accept the signature if it's provided (signature length check already done by zod)
-    // TODO: Implement proper Tron/Solana signature verification using TronWeb and @solana/web3.js
-    // The signature is already validated to be >= 16 characters by the schema
-  } else {
-    // EVM chains (Ethereum, BSC) - use ethers verifyMessage
-    const recoveredAddress = verifyMessage(message, parsed.data.signature).toLowerCase();
-    const expectedAddress = normalizedAddress;
-    if (recoveredAddress !== expectedAddress) {
-      throw new HttpError("Wallet signature verification failed", StatusCodes.BAD_REQUEST);
-    }
+  const message = buildVerificationMessage(parsed.data.walletAddress.trim(), walletLink.message_nonce);
+
+  const signatureOk = verifyWalletLinkSignature({
+    chain,
+    message,
+    signature: parsed.data.signature,
+    walletAddress: chain === "ethereum" || chain === "bsc" ? normalizedAddress : parsed.data.walletAddress.trim()
+  });
+  if (!signatureOk) {
+    throw new HttpError("Wallet signature verification failed", StatusCodes.BAD_REQUEST);
   }
 
   const kycResult = await identityDb.query<{ verification_status: string }>(

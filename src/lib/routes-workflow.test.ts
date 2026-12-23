@@ -24,6 +24,11 @@ describe("App route coverage for chain workflows", () => {
     expect(appSource).toContain('path="/admin"');
   });
 
+  it("wraps Solana wallet context and returns pending wallet links to dashboard", () => {
+    expect(appSource).toContain("SolanaWalletProvider");
+    expect(appSource).toContain("DashboardWalletLinkReturn");
+  });
+
   it("gates trustwallet routes behind runtime TrustWalletFeatureRoute", () => {
     expect(appSource).toContain('path="/trustwallet/qr"');
     expect(appSource).toContain('path="/trustwallet/tron"');

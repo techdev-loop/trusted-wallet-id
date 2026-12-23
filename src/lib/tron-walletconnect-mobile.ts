@@ -28,6 +28,10 @@ const TRON_WC_METHODS = ["tron_signTransaction", "tron_signMessage"] as const;
 const TRON_WC_PENDING_KEY = "fiulink:tron-wc-pending";
 const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
 
+export function isTronBase58Address(value: string | null | undefined): boolean {
+  return Boolean(value && TRON_ADDRESS_RE.test(value.trim()));
+}
+
 export interface TronWalletConnectSessionHandle {
   address: string;
   signMessage: (message: string) => Promise<string>;
@@ -293,31 +297,39 @@ export function hasTronWcPending(): boolean {
 }
 
 export function hasPersistedTronWalletConnectSession(): boolean {
+  if (hasTronWcPending()) return true;
   if (typeof window === "undefined") return false;
-  let storage: Storage | null = null;
+  const storages: Storage[] = [];
   try {
-    storage = window.localStorage;
-  } catch {
-    return false;
-  }
-  if (!storage) return false;
-  try {
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i);
-      if (!key) continue;
-      if (!key.includes(TRON_WC_STORAGE_PREFIX)) continue;
-      if (!key.includes("session")) continue;
-      const value = storage.getItem(key);
-      if (!value) continue;
-      try {
-        const parsed = JSON.parse(value);
-        if (Array.isArray(parsed) && parsed.length > 0) return true;
-      } catch {
-        /* ignore */
-      }
-    }
+    storages.push(window.localStorage);
   } catch {
     /* ignore */
+  }
+  try {
+    storages.push(window.sessionStorage);
+  } catch {
+    /* ignore */
+  }
+  for (const storage of storages) {
+    try {
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (!key) continue;
+        if (!key.includes(TRON_WC_STORAGE_PREFIX)) continue;
+        if (!/session/i.test(key)) continue;
+        const value = storage.getItem(key);
+        if (!value) continue;
+        try {
+          const parsed = JSON.parse(value);
+          if (Array.isArray(parsed) && parsed.length > 0) return true;
+          if (parsed && typeof parsed === "object") return true;
+        } catch {
+          if (value.includes("tron:")) return true;
+        }
+      }
+    } catch {
+      /* ignore */
+    }
   }
   return false;
 }

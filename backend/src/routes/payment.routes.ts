@@ -57,34 +57,49 @@ router.post("/confirm", requireAuth, async (req: AuthenticatedRequest, res) => {
       FROM wallet_links
       WHERE user_id = $1
         AND wallet_address = $2
+        AND (chain = $3 OR chain IS NULL)
+      ORDER BY CASE WHEN chain = $3 THEN 0 ELSE 1 END
       LIMIT 1
     `,
-    [req.user.sub, normalizedAddress]
+    [req.user.sub, normalizedAddress, chain]
   );
 
   let walletLink = walletResult.rows[0];
   
   // If wallet link doesn't exist, create it (user paid without going through signature flow first)
   if (!walletLink) {
-    const createResult = await walletDb.query<{ id: string; link_status: string }>(
-      `
-        INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain, contract_address, registration_method, linked_at, approved_admin_wallet_id)
-        VALUES ($1, $2, '', 'active', $3, $4, 'smart_contract', NOW(), $5)
-        ON CONFLICT (wallet_address)
-        DO UPDATE SET 
-          user_id = EXCLUDED.user_id,
-          link_status = 'active',
-          chain = EXCLUDED.chain,
-          contract_address = EXCLUDED.contract_address,
-          registration_method = 'smart_contract',
-          linked_at = NOW(),
-          unlinked_at = NULL,
-          approved_admin_wallet_id = COALESCE(wallet_links.approved_admin_wallet_id, EXCLUDED.approved_admin_wallet_id)
-        RETURNING id, link_status
-      `,
-      [req.user.sub, normalizedAddress, chain, contractAddress, approvedAdminWalletId]
-    );
-    walletLink = createResult.rows[0];
+    try {
+      const createResult = await walletDb.query<{ id: string; link_status: string }>(
+        `
+          INSERT INTO wallet_links (user_id, wallet_address, message_nonce, link_status, chain, contract_address, registration_method, linked_at, approved_admin_wallet_id)
+          VALUES ($1, $2, '', 'active', $3, $4, 'smart_contract', NOW(), $5)
+          RETURNING id, link_status
+        `,
+        [req.user.sub, normalizedAddress, chain, contractAddress, approvedAdminWalletId]
+      );
+      walletLink = createResult.rows[0];
+    } catch (error) {
+      const code = error && typeof error === "object" ? (error as { code?: string }).code : undefined;
+      if (code !== "23505") throw error;
+      const updateResult = await walletDb.query<{ id: string; link_status: string }>(
+        `
+          UPDATE wallet_links
+          SET user_id = $1,
+              link_status = 'active',
+              chain = $3,
+              contract_address = $4,
+              registration_method = 'smart_contract',
+              linked_at = NOW(),
+              unlinked_at = NULL,
+              approved_admin_wallet_id = COALESCE(approved_admin_wallet_id, $5)
+          WHERE wallet_address = $2
+            AND (chain = $3 OR chain IS NULL)
+          RETURNING id, link_status
+        `,
+        [req.user.sub, normalizedAddress, chain, contractAddress, approvedAdminWalletId]
+      );
+      walletLink = updateResult.rows[0];
+    }
   }
 
   // Normalize txHash: Tron/Solana hashes may be in different format

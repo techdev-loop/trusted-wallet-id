@@ -6,6 +6,13 @@ ALTER TABLE wallet_links
   ADD COLUMN IF NOT EXISTS contract_address TEXT NULL,
   ADD COLUMN IF NOT EXISTS registration_method TEXT NOT NULL DEFAULT 'manual'; -- 'manual' or 'smart_contract'
 
+-- Same 0x address can be linked on Ethereum and BSC independently.
+UPDATE wallet_links SET chain = 'ethereum' WHERE chain IS NULL;
+ALTER TABLE wallet_links DROP CONSTRAINT IF EXISTS wallet_links_wallet_address_key;
+DROP INDEX IF EXISTS wallet_links_wallet_address_key;
+CREATE UNIQUE INDEX IF NOT EXISTS wallet_links_wallet_address_chain_key
+  ON wallet_links (wallet_address, chain);
+
 -- Update fee_payments to support multiple chains
 ALTER TABLE fee_payments
   ADD COLUMN IF NOT EXISTS chain TEXT NULL,

@@ -73,4 +73,15 @@ describe("tron-walletconnect-mobile helpers", () => {
       })
     ).toBe("T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb");
   });
+
+  it("prefers the Tron T-address from a mixed EVM+Tron session", () => {
+    expect(
+      extractTronAddressFromSession({
+        namespaces: {
+          eip155: { accounts: ["eip155:1:0x22fe7e4bd4e3d8edbe16f63e36abae1cf55f425b"] },
+          tron: { accounts: ["tron:0x2b6653dc:T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb"] },
+        },
+      })
+    ).toBe("T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb");
+  });
 });

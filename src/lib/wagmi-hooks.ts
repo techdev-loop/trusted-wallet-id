@@ -2,7 +2,8 @@ import { useCallback } from "react";
 import { modal } from "@reown/appkit/react";
 import { useAccount, useDisconnect, useSwitchChain, useSignMessage, useConfig } from "wagmi";
 import { bsc, mainnet } from "wagmi/chains";
-import { getAccount, type Config } from "wagmi/actions";
+import { getAccount } from "wagmi/actions";
+import type { Config } from "wagmi";
 import { setActiveEip1193Provider, type Chain } from "./web3";
 import { ensureEvmAppKit } from "./wagmi";
 
@@ -54,14 +55,17 @@ export function useWagmiWallet() {
   const { switchChainAsync } = useSwitchChain();
 
   const waitForConnection = useCallback(
-    async (timeoutMs: number = 120000): Promise<string> => {
-      const start = Date.now();
-      while (Date.now() - start < timeoutMs) {
+    async (timeoutMs: number = 180000): Promise<string> => {
+      let elapsed = 0;
+      while (elapsed < timeoutMs) {
         const state = getAccount(config);
         if (state.isConnected && state.address) {
           return state.address;
         }
         await new Promise((resolve) => setTimeout(resolve, 250));
+        // Pause while the user is inside MetaMask / Trust so approval time is not counted.
+        if (typeof document !== "undefined" && document.hidden) continue;
+        elapsed += 250;
       }
       throw new Error("Wallet connection timed out.");
     },
@@ -85,7 +89,7 @@ export function useWagmiWallet() {
 
       let connectedAddress = address ?? "";
       if (!isConnected || !connectedAddress) {
-        ensureEvmAppKit();
+        await ensureEvmAppKit();
         if (!modal) {
           throw new Error("WalletConnect modal is not ready. Refresh the page and try again.");
         }

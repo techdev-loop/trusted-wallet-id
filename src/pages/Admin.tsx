@@ -623,6 +623,10 @@ const Admin = () => {
       return;
     }
     const listSource = connectionPendingRemove.listSource ?? "identity";
+    if (manageWalletChain !== "ethereum" && manageWalletChain !== "bsc" && manageWalletChain !== "tron") {
+      toast.error("Wallet connections can be removed for Ethereum, BSC, and Tron.");
+      return;
+    }
     try {
       setIsRemovingConnection(true);
       await removeWalletConnection({

@@ -22,7 +22,7 @@ function isTronLinkNavigation(error: unknown): boolean {
 
 /**
  * Connect an admin Tron wallet using the same strategy as Dashboard / Withdrawals
- * (Trust → WalletConnectAdapter, TronLink → TronLinkAdapter).
+ * (Trust → isolated Tron WalletConnect, TronLink → TronLinkAdapter).
  */
 export async function connectAdminTronWallet(
   tronWallet: TronWalletConnectApi,

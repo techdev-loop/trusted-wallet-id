@@ -6,10 +6,11 @@ CREATE TABLE IF NOT EXISTS wallet_links (
   wallet_address TEXT NOT NULL,
   message_nonce TEXT NOT NULL,
   link_status TEXT NOT NULL DEFAULT 'pending_payment',
+  chain TEXT NULL,
   linked_at TIMESTAMPTZ NULL,
   unlinked_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (wallet_address)
+  UNIQUE (wallet_address, chain)
 );
 
 CREATE TABLE IF NOT EXISTS fee_payments (

@@ -2,11 +2,12 @@
  * Shared Tron WalletConnect pairing URI bus.
  *
  * @tronweb3/walletconnect-tron calls createAppKit when connect() is invoked
- * without `onUri`. That second AppKit conflicts with our EVM Reown AppKit and
- * throws "Cannot read properties of undefined (reading 'chains')".
+ * without `onUri`. That second AppKit conflicts with an already-mounted EVM
+ * Reown AppKit and throws "Cannot read properties of undefined (reading 'chains')".
  *
- * Always pass `onUri` into the Tron WC adapter and publish the URI here so the
- * UI can show a QR (desktop) or deep-link (mobile) without AppKit.
+ * When EVM AppKit is already mounted, pass `onUri` and publish the URI here so
+ * the pairing overlay can show a QR. Otherwise WalletConnectAdapter.connect()
+ * opens the WalletConnect window.
  */
 
 export const TRON_WC_DISPLAY_URI_EVENT = "fiulink:tron-wc-display-uri";

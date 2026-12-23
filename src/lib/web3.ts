@@ -387,23 +387,13 @@ async function createTronWalletConnectProvider(): Promise<string> {
     );
   }
 
-  // Shared mobile-safe Tron WC path (requiredNamespaces, no second AppKit).
-  const {
-    connectTronWalletConnectWithUri,
-    hasTronWcPending,
-    tryRestoreTronWalletConnectSession,
-  } = await import("@/lib/tron-walletconnect-mobile");
-  const restored = await tryRestoreTronWalletConnectSession({
-    attempts: hasTronWcPending() ? 8 : 1,
-    delayMs: 400,
+  const { connectTronWalletConnectAdapter } = await import("@/lib/tron-walletconnect-adapter");
+  const { hasTronWcPending } = await import("@/lib/tron-walletconnect-mobile");
+  const session = await connectTronWalletConnectAdapter({
+    forceFresh: !hasTronWcPending(),
+    timeoutMs: 180_000,
   });
-  const session =
-    restored ??
-    (await connectTronWalletConnectWithUri({
-      forceFresh: !hasTronWcPending(),
-      timeoutMs: 180_000,
-    }));
-  if (!session.address) {
+  if (!session.address || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(session.address)) {
     throw new Error("WalletConnect Tron connection succeeded but no wallet address was returned.");
   }
 
