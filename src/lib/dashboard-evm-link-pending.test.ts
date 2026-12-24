@@ -24,4 +24,11 @@ describe("EVM WalletConnect return URL", () => {
     window.history.replaceState({}, "", "/dashboard?tab=wallets");
     expect(getEvmWalletReturnUrl()).toBe(`${window.location.origin}/dashboard`);
   });
+
+  it("returns dashboard when a wallet bounce lands on the site root", () => {
+    markDashboardEvmLinkPending("ethereum");
+    window.history.replaceState({}, "", "/");
+    expect(getEvmWalletReturnUrl()).toBe(`${window.location.origin}/dashboard`);
+    clearDashboardEvmLinkPending();
+  });
 });

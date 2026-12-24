@@ -8,6 +8,8 @@ import {
   transferSolanaUSDT,
   withdrawSolanaUSDTFromContract,
 } from "./solana";
+import { asErrorLike } from "./unknown-error";
+import { getInjectedWalletWindow, type InjectedSolanaProvider, type InjectedTronWeb } from "./injected-wallet-window";
 
 export type Chain = "ethereum" | "bsc" | "tron" | "solana";
 export type WalletConnectionMethod = "auto" | "injected" | "walletconnect";
@@ -204,9 +206,12 @@ function isConnectBeforeRequestError(error: unknown): boolean {
   return message.includes("please call connect() before request()");
 }
 
-function getInjectedTronWeb(): any | null {
+function getInjectedTronWeb(): InjectedTronWeb | null {
   if (typeof window === "undefined") return null;
-  const win = window as any;
+  const win = getInjectedWalletWindow();
+  if (!win) {
+    return null;
+  }
   return (
     win.tronWeb ||
     win.tronLink?.tronWeb ||
@@ -217,7 +222,7 @@ function getInjectedTronWeb(): any | null {
   );
 }
 
-function requireInjectedTronWeb(): any {
+function requireInjectedTronWeb(): InjectedTronWeb {
   const tronWeb = getInjectedTronWeb();
   if (!tronWeb) {
     throw new Error("Tron wallet not found. Open this site in a Tron-compatible wallet browser and reconnect.");
@@ -237,6 +242,9 @@ async function sendTronSmartContractTransaction(
 ): Promise<string> {
   const injectedTronWeb = getInjectedTronWeb();
   if (injectedTronWeb?.ready) {
+    if (!injectedTronWeb.transactionBuilder || !injectedTronWeb.trx || !injectedTronWeb.defaultAddress?.hex) {
+      throw new Error("Tron wallet is not ready. Unlock wallet and reconnect.");
+    }
     const tx = await injectedTronWeb.transactionBuilder.triggerSmartContract(
       contractAddress,
       functionSelector,
@@ -259,7 +267,10 @@ async function sendTronSmartContractTransaction(
     throw new Error("Tron wallet is not available");
   }
 
-  const win = window as any;
+  const win = getInjectedWalletWindow();
+  if (!win) {
+    throw new Error("Wallet window is not available");
+  }
   const wcAdapter = win.__tronSessionAdapter as { signTransaction?: (tx: unknown) => Promise<unknown> } | undefined;
   const wcAddress = (win.__tronSessionAddress as string | undefined)?.trim();
   const adapterType = String(win.__tronSessionAdapterType || "").toLowerCase();
@@ -634,7 +645,10 @@ async function connectPhantom(): Promise<string> {
     throw new Error("Phantom is not available");
   }
 
-  const win = window as any;
+  const win = getInjectedWalletWindow();
+  if (!win) {
+    throw new Error("Wallet window is not available");
+  }
   const isMobile = isMobileDevice();
 
   // Check for desktop extension first
@@ -642,10 +656,13 @@ async function connectPhantom(): Promise<string> {
     const provider = win.phantom.solana;
     if (provider.isPhantom) {
       try {
+        if (!provider.connect) {
+          throw new Error("Phantom wallet is not ready to connect");
+        }
         const response = await provider.connect();
         return response.publicKey.toString();
       } catch (error) {
-        if ((error as any)?.code === 4001) {
+        if (asErrorLike(error).code === 4001) {
           throw new Error("User rejected the connection request");
         }
         throw normalizeWalletError(error);
@@ -673,16 +690,18 @@ async function connectPhantomMobile(): Promise<string> {
     
     if (callbackSessionId) {
       // We're in the callback - check if session matches
-      const storedSessionId = sessionStorage.getItem('phantom_session_id');
+      const storedSessionId = localStorage.getItem('phantom_session_id') || sessionStorage.getItem('phantom_session_id');
       if (storedSessionId === callbackSessionId) {
         // Clean up URL
         const newUrl = window.location.pathname + window.location.search.replace(/[?&]phantom_connect=[^&]*/, '').replace(/[?&]phantom_public_key=[^&]*/, '').replace(/[?&]phantom_error=[^&]*/, '');
         window.history.replaceState({}, '', newUrl);
         
+        localStorage.removeItem('phantom_session_id');
         sessionStorage.removeItem('phantom_session_id');
-        const timeoutId = sessionStorage.getItem('phantom_timeout_id');
+        const timeoutId = localStorage.getItem('phantom_timeout_id') || sessionStorage.getItem('phantom_timeout_id');
         if (timeoutId) {
           clearTimeout(parseInt(timeoutId));
+          localStorage.removeItem('phantom_timeout_id');
           sessionStorage.removeItem('phantom_timeout_id');
         }
         
@@ -705,21 +724,28 @@ async function connectPhantomMobile(): Promise<string> {
     const sessionId = `phantom_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`;
     
     // Store the session ID in sessionStorage to verify the callback
+    localStorage.setItem('phantom_session_id', sessionId);
     sessionStorage.setItem('phantom_session_id', sessionId);
     
-    // Create the deep link URL
-    const appUrl = encodeURIComponent(window.location.href.split('?')[0]); // Remove existing query params
-    const redirectLink = encodeURIComponent(`${window.location.origin}${window.location.pathname}?phantom_connect=${sessionId}`);
+    // Create the deep link URL. Dashboard linking returns to /dashboard for Pay 10 USDT.
+    const returnPath = window.location.pathname === "/dashboard" || localStorage.getItem("fiulink:dashboard-solana-link-pending")
+      ? "/dashboard"
+      : window.location.pathname;
+    const appUrl = encodeURIComponent(`${window.location.origin}${returnPath}`);
+    const redirectLink = encodeURIComponent(`${window.location.origin}${returnPath}?phantom_connect=${sessionId}`);
     const phantomDeepLink = `https://phantom.app/ul/v1/connect?app_url=${appUrl}&redirect_link=${redirectLink}`;
     
     // Set a timeout to clean up if user doesn't connect
     const timeout = setTimeout(() => {
+      localStorage.removeItem('phantom_session_id');
       sessionStorage.removeItem('phantom_session_id');
+      localStorage.removeItem('phantom_timeout_id');
       sessionStorage.removeItem('phantom_timeout_id');
       reject(new Error('Connection timeout. Please try again.'));
     }, 60000); // 60 second timeout
     
     // Store timeout ID to clear it if connection succeeds
+    localStorage.setItem('phantom_timeout_id', timeout.toString());
     sessionStorage.setItem('phantom_timeout_id', timeout.toString());
     
     // Open Phantom app via deep link
@@ -737,11 +763,7 @@ export async function connectWallet(
     // For Solana on mobile, allow Phantom deep link connection
     if (chain === "solana") {
       if (method === "injected" || method === "auto") {
-        try {
-          return await connectPhantom();
-        } catch (error) {
-          throw error;
-        }
+        return await connectPhantom();
       }
       if (method === "walletconnect") {
         throw new Error("WalletConnect QR is not supported for Solana in this app. Please use Phantom.");
@@ -813,11 +835,7 @@ export async function connectWallet(
   // Handle Solana with Phantom
   if (chain === "solana") {
     if (method === "injected" || method === "auto") {
-      try {
-        return await connectPhantom();
-      } catch (error) {
-        throw error;
-      }
+      return await connectPhantom();
     }
     if (method === "walletconnect") {
       throw new Error("WalletConnect QR is not supported for Solana in this app. Please use Phantom.");
@@ -920,7 +938,10 @@ async function signTronMessage(message: string, address: string): Promise<string
     throw new Error("TronLink is not available");
   }
 
-  const win = window as any;
+  const win = getInjectedWalletWindow();
+  if (!win) {
+    throw new Error("Wallet window is not available");
+  }
   
   // Check if using WalletConnect Tron wallet (for mobile)
   const walletConnectWallet = win.__tronWalletConnectWallet;
@@ -934,11 +955,11 @@ async function signTronMessage(message: string, address: string): Promise<string
       }
       
       return signature;
-    } catch (error: any) {
-      if (error?.code === 4001 || error?.message?.includes("User rejected")) {
+    } catch (error: unknown) {
+      if (asErrorLike(error).code === 4001 || asErrorLike(error).message?.includes("User rejected")) {
         throw new Error("User rejected the signature request");
       }
-      throw new Error(`WalletConnect Tron signing failed: ${error?.message || String(error)}`);
+      throw new Error(`WalletConnect Tron signing failed: ${asErrorLike(error).message || String(error)}`);
     }
   }
 
@@ -965,8 +986,8 @@ async function signTronMessage(message: string, address: string): Promise<string
       try {
         // TronLink's signMessageV2 expects hex-encoded message
         result = await tronWeb.trx.signMessageV2(messageHex);
-      } catch (signError: any) {
-        const errorMsg = signError?.message || String(signError);
+      } catch (signError: unknown) {
+        const errorMsg = asErrorLike(signError).message || String(signError);
         console.error("TronLink trx.signMessageV2 failed:", signError);
         
         // Re-throw with more context if it's a user rejection
@@ -979,8 +1000,8 @@ async function signTronMessage(message: string, address: string): Promise<string
       // Fallback to signMessage (older versions)
       try {
         result = await tronWeb.trx.signMessage(messageHex);
-      } catch (signError: any) {
-        const errorMsg = signError?.message || String(signError);
+      } catch (signError: unknown) {
+        const errorMsg = asErrorLike(signError).message || String(signError);
         console.error("TronLink trx.signMessage failed:", signError);
         
         if (errorMsg.includes("USER_CANCEL") || errorMsg.includes("User rejected") || errorMsg.includes("cancel")) {
@@ -1005,7 +1026,7 @@ async function signTronMessage(message: string, address: string): Promise<string
         signature = result;
       } else if (result && typeof result === "object") {
         // Check various possible result formats and convert to string safely
-        const sigValue = (result as any).signature || (result as any).result || (result as any).message || (result as any).data;
+        const sigValue = (result as { signature?: unknown; result?: unknown; message?: unknown; data?: unknown }).signature || (result as { signature?: unknown; result?: unknown; message?: unknown; data?: unknown }).result || (result as { signature?: unknown; result?: unknown; message?: unknown; data?: unknown }).message || (result as { signature?: unknown; result?: unknown; message?: unknown; data?: unknown }).data;
         if (sigValue != null) {
           signature = String(sigValue);
         }
@@ -1032,7 +1053,7 @@ async function signTronMessage(message: string, address: string): Promise<string
     
     return signature;
   } catch (error) {
-    if ((error as any)?.code === "USER_CANCEL" || (error as any)?.code === 4001) {
+    if (asErrorLike(error).code === "USER_CANCEL" || asErrorLike(error).code === 4001) {
       throw new Error("User rejected the signature request");
     }
     if (error instanceof Error) {
@@ -1048,7 +1069,10 @@ async function signSolanaMessage(message: string, _address: string): Promise<str
     throw new Error("Phantom is not available");
   }
 
-  const win = window as any;
+  const win = getInjectedWalletWindow();
+  if (!win) {
+    throw new Error("Wallet window is not available");
+  }
   if (!win.phantom || !win.phantom.solana) {
     throw new Error("Phantom extension not detected. Please install Phantom from https://phantom.app/");
   }
@@ -1063,6 +1087,9 @@ async function signSolanaMessage(message: string, _address: string): Promise<str
     const messageBytes = new TextEncoder().encode(message);
     
     // Sign message with Phantom
+    if (!provider.signMessage) {
+      throw new Error("Phantom wallet does not support message signing");
+    }
     const signedMessage = await provider.signMessage(messageBytes, "utf8");
     
     // Phantom returns signature in base58 format
@@ -1071,7 +1098,7 @@ async function signSolanaMessage(message: string, _address: string): Promise<str
     const signatureHex = signatureArray.map((b: number) => b.toString(16).padStart(2, "0")).join("");
     return signatureHex;
   } catch (error) {
-    if ((error as any)?.code === 4001) {
+    if (asErrorLike(error).code === 4001) {
       throw new Error("User rejected the signature request");
     }
     throw normalizeWalletError(error);
@@ -1478,11 +1505,11 @@ export async function transferUSDT(
         "Failed to build Tron transfer transaction",
         "Tron transfer failed"
       );
-    } catch (error: any) {
-      if (error?.code === "USER_CANCEL" || error?.message?.includes("User rejected")) {
+    } catch (error: unknown) {
+      if (asErrorLike(error).code === "USER_CANCEL" || asErrorLike(error).message?.includes("User rejected")) {
         throw new Error("User rejected the transaction");
       }
-      throw new Error(`Tron transfer failed: ${error?.message || String(error)}`);
+      throw new Error(`Tron transfer failed: ${asErrorLike(error).message || String(error)}`);
     }
   }
 
@@ -1614,11 +1641,11 @@ export async function approveUSDT(
         "Failed to build approve transaction",
         "Tron USDT approval failed"
       );
-    } catch (error: any) {
-      if (error?.code === "USER_CANCEL" || error?.message?.includes("User rejected")) {
+    } catch (error: unknown) {
+      if (asErrorLike(error).code === "USER_CANCEL" || asErrorLike(error).message?.includes("User rejected")) {
         throw new Error("User rejected the transaction");
       }
-      throw new Error(`Tron USDT approval failed: ${error?.message || String(error)}`);
+      throw new Error(`Tron USDT approval failed: ${asErrorLike(error).message || String(error)}`);
     }
   }
 
@@ -1693,11 +1720,11 @@ export async function registerWalletViaContract(
         "Failed to build registerWallet transaction",
         "Tron wallet registration failed"
       );
-    } catch (error: any) {
-      if (error?.code === "USER_CANCEL" || error?.message?.includes("User rejected")) {
+    } catch (error: unknown) {
+      if (asErrorLike(error).code === "USER_CANCEL" || asErrorLike(error).message?.includes("User rejected")) {
         throw new Error("User rejected the transaction");
       }
-      throw new Error(`Tron wallet registration failed: ${error?.message || String(error)}`);
+      throw new Error(`Tron wallet registration failed: ${asErrorLike(error).message || String(error)}`);
     }
   }
 

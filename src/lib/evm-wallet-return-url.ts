@@ -1,4 +1,4 @@
-import { getWalletConnectAppUrl } from "@/lib/walletconnect-app-url";
+import { getDashboardWalletReturnUrl } from "@/lib/dashboard-wallet-return-url";
 
 /**
  * Path-only return URL for mobile EVM WalletConnect.
@@ -6,9 +6,5 @@ import { getWalletConnectAppUrl } from "@/lib/walletconnect-app-url";
  * Query strings are omitted because some wallets reject them.
  */
 export function getEvmWalletReturnUrl(): string {
-  if (typeof window === "undefined") {
-    return getWalletConnectAppUrl() || "https://www.fiulink.com";
-  }
-  const path = window.location.pathname || "/dashboard";
-  return `${window.location.origin}${path}`;
+  return getDashboardWalletReturnUrl();
 }

@@ -27,6 +27,9 @@ describe("App route coverage for chain workflows", () => {
   it("wraps Solana wallet context and returns pending wallet links to dashboard", () => {
     expect(appSource).toContain("SolanaWalletProvider");
     expect(appSource).toContain("DashboardWalletLinkReturn");
+    const indexSource = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+    expect(indexSource).toContain('location.replace("/dashboard")');
+    expect(indexSource).toContain("fiulink:dashboard-pay-ready");
   });
 
   it("gates trustwallet routes behind runtime TrustWalletFeatureRoute", () => {

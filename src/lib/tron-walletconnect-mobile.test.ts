@@ -21,10 +21,13 @@ describe("tron-walletconnect-mobile helpers", () => {
     expect(TRON_WC_STORAGE_PREFIX).toBe("fiulink-tron");
   });
 
-  it("tracks pending WC pairing in sessionStorage", () => {
+  it("tracks pending WC pairing in localStorage so mobile returns survive a new tab", () => {
     clearTronWcPending();
     expect(hasTronWcPending()).toBe(false);
     markTronWcPending();
+    expect(hasTronWcPending()).toBe(true);
+    expect(window.localStorage.getItem("fiulink:tron-wc-pending")).toBeTruthy();
+    window.sessionStorage.removeItem("fiulink:tron-wc-pending");
     expect(hasTronWcPending()).toBe(true);
     clearTronWcPending();
     expect(hasTronWcPending()).toBe(false);

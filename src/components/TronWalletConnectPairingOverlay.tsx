@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, ExternalLink, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrustWalletStyledQr } from "@/components/TrustWalletStyledQr";
@@ -32,6 +32,7 @@ function pairingDeepLink(uri: string): string | null {
 export function TronWalletConnectPairingOverlay() {
   const [uri, setUri] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const autoOpenedUri = useRef<string | null>(null);
 
   useEffect(() => {
     const onDisplay = (event: Event) => {
@@ -49,6 +50,14 @@ export function TronWalletConnectPairingOverlay() {
       window.removeEventListener(TRON_WC_CLEAR_URI_EVENT, onClear);
     };
   }, []);
+
+  useEffect(() => {
+    if (!uri || !isMobileBrowser()) return;
+    const deepLink = pairingDeepLink(uri);
+    if (!deepLink || autoOpenedUri.current === uri) return;
+    autoOpenedUri.current = uri;
+    window.location.href = deepLink;
+  }, [uri]);
 
   if (!uri) return null;
 

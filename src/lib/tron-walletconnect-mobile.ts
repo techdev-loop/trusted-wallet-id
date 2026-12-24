@@ -17,6 +17,7 @@ import {
   clearTronWalletConnectUri,
   publishTronWalletConnectUri,
 } from "@/lib/tron-wc-pairing-uri";
+import { getDashboardWalletReturnUrl } from "@/lib/dashboard-wallet-return-url";
 
 /** WalletConnect / Trust documented Tron mainnet CAIP-2 (hex alias). */
 export const TRON_WC_CHAIN_ID = "tron:0x2b6653dc" as const;
@@ -171,11 +172,14 @@ function sleep(ms: number): Promise<void> {
 function walletReturnUrl(): string {
   if (typeof window === "undefined") return getWalletConnectAppUrl();
   // Path-only return URL: wallets bounce back to /dashboard, while some reject query strings.
-  return `${window.location.origin}${window.location.pathname}`;
+  return getDashboardWalletReturnUrl();
 }
 
+let sharedProviderReturnUrl = "";
+
 async function getProvider(): Promise<UniversalProviderInstance> {
-  if (sharedProvider) return sharedProvider;
+  const returnUrl = walletReturnUrl();
+  if (sharedProvider && sharedProviderReturnUrl === returnUrl) return sharedProvider;
   const appUrl = getWalletConnectAppUrl();
   sharedProvider = await UniversalProvider.init({
     projectId: getProjectId(),
@@ -188,10 +192,11 @@ async function getProvider(): Promise<UniversalProviderInstance> {
         ? getWalletConnectIconUrls()
         : ["https://www.fiulink.com/apple-touch-icon.png"],
       redirect: {
-        universal: walletReturnUrl() || appUrl,
+        universal: returnUrl || appUrl,
       },
     },
   });
+  sharedProviderReturnUrl = returnUrl;
   bindActiveTronSession(sharedProvider);
   return sharedProvider;
 }
@@ -262,38 +267,56 @@ function buildSessionHandle(
   };
 }
 
-export function markTronWcPending(): void {
-  if (typeof sessionStorage === "undefined") return;
+function pendingStorages(): Storage[] {
+  if (typeof window === "undefined") return [];
+  const storages: Storage[] = [];
   try {
-    sessionStorage.setItem(
-      TRON_WC_PENDING_KEY,
-      JSON.stringify({ ts: Date.now(), path: window.location.pathname })
-    );
+    storages.push(window.localStorage);
   } catch {
-    /* ignore quota / private mode */
+    /* ignore */
+  }
+  try {
+    storages.push(window.sessionStorage);
+  } catch {
+    /* ignore */
+  }
+  return storages;
+}
+
+export function markTronWcPending(): void {
+  const payload = JSON.stringify({ ts: Date.now(), path: window.location.pathname });
+  for (const storage of pendingStorages()) {
+    try {
+      storage.setItem(TRON_WC_PENDING_KEY, payload);
+    } catch {
+      /* ignore quota / private mode */
+    }
   }
 }
 
 export function clearTronWcPending(): void {
-  if (typeof sessionStorage === "undefined") return;
-  try {
-    sessionStorage.removeItem(TRON_WC_PENDING_KEY);
-  } catch {
-    /* ignore */
+  for (const storage of pendingStorages()) {
+    try {
+      storage.removeItem(TRON_WC_PENDING_KEY);
+    } catch {
+      /* ignore */
+    }
   }
 }
 
 export function hasTronWcPending(): boolean {
-  if (typeof sessionStorage === "undefined") return false;
-  try {
-    const raw = sessionStorage.getItem(TRON_WC_PENDING_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as { ts?: number };
-    if (!parsed?.ts) return false;
-    return Date.now() - parsed.ts < 15 * 60 * 1000;
-  } catch {
-    return false;
+  for (const storage of pendingStorages()) {
+    try {
+      const raw = storage.getItem(TRON_WC_PENDING_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { ts?: number };
+      if (!parsed?.ts) continue;
+      if (Date.now() - parsed.ts < 15 * 60 * 1000) return true;
+    } catch {
+      /* ignore */
+    }
   }
+  return false;
 }
 
 export function hasPersistedTronWalletConnectSession(): boolean {

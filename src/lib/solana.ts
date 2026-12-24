@@ -2,6 +2,9 @@ import { Connection, PublicKey, Transaction, SystemProgram, SYSVAR_RENT_PUBKEY, 
 import { Program, AnchorProvider, Wallet, BN } from '@coral-xyz/anchor';
 import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddress, createAssociatedTokenAccountInstruction, createTransferInstruction, getAccount, getMint } from '@solana/spl-token';
 import type { Chain } from './web3';
+import type { Idl } from '@coral-xyz/anchor';
+import { asErrorLike } from './unknown-error';
+import { getInjectedWalletWindow, type InjectedSolanaProvider } from './injected-wallet-window';
 import SOLANA_PROGRAM_IDL_JSON from './solana-idl.json';
 
 export const SOLANA_PROGRAM_ID = new PublicKey(SOLANA_PROGRAM_IDL_JSON.address);
@@ -45,9 +48,12 @@ export function getPhantomProvider() {
   if (typeof window === 'undefined') {
     return null;
   }
-  const win = window as any;
-  const providers = [win.phantom?.solana, win.solflare, win.solana].filter(Boolean);
-  const connectedProvider = providers.find((provider: any) => provider?.isConnected && provider?.publicKey);
+  const win = getInjectedWalletWindow();
+  if (!win) {
+    return null;
+  }
+  const providers = [win.phantom?.solana, win.solflare, win.solana].filter((provider): provider is InjectedSolanaProvider => Boolean(provider));
+  const connectedProvider = providers.find((provider) => provider.isConnected && provider.publicKey);
   return connectedProvider || providers[0] || null;
 }
 
@@ -67,15 +73,19 @@ export async function getSolanaProvider(): Promise<AnchorProvider | null> {
     ? provider.publicKey 
     : new PublicKey(provider.publicKey.toString());
   
+  if (!provider.signTransaction || !provider.signAllTransactions) {
+    return null;
+  }
+
   const wallet = {
     publicKey,
     signTransaction: async (tx: Transaction) => {
-      const signed = await provider.signTransaction(tx);
-      return signed;
+      const signed = await provider.signTransaction!(tx);
+      return signed as Transaction;
     },
     signAllTransactions: async (txs: Transaction[]) => {
-      const signed = await provider.signAllTransactions(txs);
-      return signed;
+      const signed = await provider.signAllTransactions!(txs);
+      return signed as Transaction[];
     },
   } as Wallet;
 
@@ -89,7 +99,7 @@ export async function getSolanaProgram() {
   if (!provider) {
     throw new Error('Phantom wallet not connected');
   }
-  return new Program(SOLANA_PROGRAM_IDL as any, provider);
+  return new Program(SOLANA_PROGRAM_IDL as Idl, provider);
 }
 
 export function getDefaultRegistryAccount(): PublicKey {
@@ -161,12 +171,12 @@ export async function initializeSolanaRegistry(ownerAddress: string, registryAdd
     console.log('[initializeSolanaRegistry] Registry account address:', registryPubkey.toString());
     
     return registryPubkey.toString();
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[initializeSolanaRegistry] Failed to initialize registry:', error);
-    if (error?.code === 4001 || error?.message?.includes('User rejected')) {
+    if (asErrorLike(error).code === 4001 || asErrorLike(error).message?.includes('User rejected')) {
       throw new Error('User rejected the transaction');
     }
-    throw new Error(`Failed to initialize registry: ${error?.message || String(error)}`);
+    throw new Error(`Failed to initialize registry: ${asErrorLike(error).message || String(error)}`);
   }
 }
 
@@ -203,8 +213,8 @@ export async function initializeRegistryUsdtAccount(ownerAddress: string, regist
       await getAccount(connection, registryUsdtAccountPDA, 'confirmed', TOKEN_PROGRAM_ID);
       console.log('[initializeRegistryUsdtAccount] Registry USDT account already exists!');
       return registryUsdtAccountPDA.toString();
-    } catch (error: any) {
-      if (error?.name !== 'TokenAccountNotFoundError') {
+    } catch (error: unknown) {
+      if (asErrorLike(error).name !== 'TokenAccountNotFoundError') {
         throw error;
       }
       console.log('[initializeRegistryUsdtAccount] Registry USDT account does not exist, initializing...');
@@ -228,12 +238,12 @@ export async function initializeRegistryUsdtAccount(ownerAddress: string, regist
     console.log('[initializeRegistryUsdtAccount] Registry USDT account address:', registryUsdtAccountPDA.toString());
     
     return registryUsdtAccountPDA.toString();
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[initializeRegistryUsdtAccount] Failed to initialize registry USDT account:', error);
-    if (error?.code === 4001 || error?.message?.includes('User rejected')) {
+    if (asErrorLike(error).code === 4001 || asErrorLike(error).message?.includes('User rejected')) {
       throw new Error('User rejected the transaction');
     }
-    throw new Error(`Failed to initialize registry USDT account: ${error?.message || String(error)}`);
+    throw new Error(`Failed to initialize registry USDT account: ${asErrorLike(error).message || String(error)}`);
   }
 }
 
@@ -278,8 +288,8 @@ export async function getSolanaUSDTBalance(address: string): Promise<bigint> {
     try {
       const accountInfo = await getAccount(connection, tokenAccount, 'confirmed', TOKEN_PROGRAM_ID);
       return BigInt(accountInfo.amount.toString());
-    } catch (error: any) {
-      if (error?.name === 'TokenAccountNotFoundError') {
+    } catch (error: unknown) {
+      if (asErrorLike(error).name === 'TokenAccountNotFoundError') {
         return BigInt(0);
       }
       throw error;
@@ -338,8 +348,8 @@ export async function transferSolanaUSDT(toAddress: string, amountUsdt: string):
   // Create destination ATA if it doesn't exist.
   try {
     await getAccount(connection, toTokenAccount, "confirmed", TOKEN_PROGRAM_ID);
-  } catch (error: any) {
-    if (error?.name === "TokenAccountNotFoundError") {
+  } catch (error: unknown) {
+    if (asErrorLike(error).name === "TokenAccountNotFoundError") {
       transaction.add(
         createAssociatedTokenAccountInstruction(
           fromPubkey,
@@ -451,8 +461,8 @@ export async function withdrawSolanaUSDTFromContract(
         `Program ID: ${SOLANA_PROGRAM_ID.toString()}`
       );
     }
-  } catch (error: any) {
-    if (error.message && error.message.includes("owner mismatch")) {
+  } catch (error: unknown) {
+    if (asErrorLike(error).message && asErrorLike(error).message.includes("owner mismatch")) {
       throw error;
     }
     console.warn("[withdrawSolanaUSDTFromContract] Could not validate registry account:", error);
@@ -481,8 +491,8 @@ export async function withdrawSolanaUSDTFromContract(
   // Create recipient ATA if it doesn't exist
   try {
     await getAccount(connection, recipientUsdtAccount, "confirmed", TOKEN_PROGRAM_ID);
-  } catch (error: any) {
-    if (error?.name === "TokenAccountNotFoundError") {
+  } catch (error: unknown) {
+    if (asErrorLike(error).name === "TokenAccountNotFoundError") {
       const transaction = new Transaction();
       transaction.add(
         createAssociatedTokenAccountInstruction(
@@ -620,10 +630,10 @@ export async function registerSolanaWallet(
     const commitmentLevels: ('confirmed' | 'finalized')[] = ['finalized', 'confirmed'];
     
     // Helper function to check if error indicates account doesn't exist
-    const isAccountNotFoundError = (error: any): boolean => {
+    const isAccountNotFoundError = (error: unknown): boolean => {
       if (!error) return false;
-      const errorName = error?.name || error?.constructor?.name || '';
-      const errorMessage = String(error?.message || '').toLowerCase();
+      const errorName = asErrorLike(error).name || asErrorLike(error).constructor?.name || '';
+      const errorMessage = String(asErrorLike(error).message || '').toLowerCase();
       
       // Check for various forms of "account not found" errors
       return (
@@ -632,15 +642,15 @@ export async function registerSolanaWallet(
         errorMessage.includes('account not found') ||
         errorMessage.includes('invalid account') ||
         errorMessage.includes('could not find account') ||
-        (error?.code === -32602 && errorMessage.includes('account'))
+        (asErrorLike(error).code === -32602 && errorMessage.includes('account'))
       );
     };
     
     // Helper function to check if error is a retryable network error
-    const isRetryableError = (error: any): boolean => {
+    const isRetryableError = (error: unknown): boolean => {
       if (!error) return false;
-      const errorMessage = String(error?.message || '').toLowerCase();
-      const errorCode = error?.code;
+      const errorMessage = String(asErrorLike(error).message || '').toLowerCase();
+      const errorCode = asErrorLike(error).code;
       
       return (
         errorMessage.includes('timeout') ||
@@ -662,7 +672,7 @@ export async function registerSolanaWallet(
           registryUsdtAccountExists = true;
           console.log(`[registerSolanaWallet] Registry USDT account exists ✓ (found with ${commitment} commitment)`);
           break;
-        } catch (error: any) {
+        } catch (error: unknown) {
           if (isAccountNotFoundError(error)) {
             // Account definitely doesn't exist - but only break if we've tried all commitment levels
             if (commitment === 'confirmed') {
@@ -673,9 +683,9 @@ export async function registerSolanaWallet(
           } else if (isRetryableError(error)) {
             // RPC error - retry
             console.warn(`[registerSolanaWallet] RPC error checking account (${commitment} commitment, attempt ${attempt + 1}):`, {
-              message: error?.message,
-              code: error?.code,
-              name: error?.name
+              message: asErrorLike(error).message,
+              code: asErrorLike(error).code,
+              name: asErrorLike(error).name
             });
             if (attempt < maxRetries - 1) {
               // Wait before retry (exponential backoff)
@@ -687,9 +697,9 @@ export async function registerSolanaWallet(
           } else {
             // Other error - log but don't treat as "doesn't exist" - might be a false negative
             console.warn(`[registerSolanaWallet] Unexpected error checking account (${commitment} commitment):`, {
-              message: error?.message,
-              code: error?.code,
-              name: error?.name,
+              message: asErrorLike(error).message,
+              code: asErrorLike(error).code,
+              name: asErrorLike(error).name,
               error: error
             });
             // Don't break - continue to next commitment level or retry
@@ -720,8 +730,8 @@ export async function registerSolanaWallet(
           } else {
             console.log(`[registerSolanaWallet] Account info is null with ${commitment} commitment`);
           }
-        } catch (error: any) {
-          console.warn(`[registerSolanaWallet] getAccountInfo failed with ${commitment} commitment:`, error?.message || error);
+        } catch (error: unknown) {
+          console.warn(`[registerSolanaWallet] getAccountInfo failed with ${commitment} commitment:`, asErrorLike(error).message || error);
         }
       }
       
@@ -734,8 +744,8 @@ export async function registerSolanaWallet(
             registryUsdtAccountExists = true;
             console.log('[registerSolanaWallet] Registry USDT account exists ✓ (found via getMultipleAccountsInfo)');
           }
-        } catch (error: any) {
-          console.warn('[registerSolanaWallet] Batch check also failed:', error?.message || error);
+        } catch (error: unknown) {
+          console.warn('[registerSolanaWallet] Batch check also failed:', asErrorLike(error).message || error);
         }
       }
     }
@@ -785,8 +795,8 @@ export async function registerSolanaWallet(
       await getAccount(connection, userUsdtAccount, 'confirmed', TOKEN_PROGRAM_ID);
       accountExists = true;
       console.log('[registerSolanaWallet] USDT token account (ATA) exists ✓');
-    } catch (error: any) {
-      if (error?.name === 'TokenAccountNotFoundError') {
+    } catch (error: unknown) {
+      if (asErrorLike(error).name === 'TokenAccountNotFoundError') {
         accountExists = false;
         console.log('[registerSolanaWallet] USDT token account (ATA) does not exist yet');
       } else {
@@ -833,7 +843,11 @@ export async function registerSolanaWallet(
             throw new Error('Phantom wallet not connected');
           }
           
-          if (!phantomProvider.publicKey.equals(walletPubkey)) {
+          const connectedKey =
+            phantomProvider.publicKey instanceof PublicKey
+              ? phantomProvider.publicKey
+              : new PublicKey(phantomProvider.publicKey.toString());
+          if (!connectedKey.equals(walletPubkey)) {
             throw new Error(`Wallet mismatch. Connected: ${phantomProvider.publicKey.toString()}, Expected: ${walletPubkey.toString()}`);
           }
           
@@ -885,22 +899,22 @@ export async function registerSolanaWallet(
             `Please ensure you have at least 10 USDT in your wallet's Associated Token Account.`
           );
         }
-      } catch (createError: any) {
+      } catch (createError: unknown) {
         console.error('[registerSolanaWallet] Failed to create ATA:', createError);
         console.error('[registerSolanaWallet] Create error details:', {
-          message: createError?.message,
-          name: createError?.name,
-          code: createError?.code,
-          stack: createError?.stack,
-          logs: createError?.logs,
+          message: asErrorLike(createError).message,
+          name: asErrorLike(createError).name,
+          code: asErrorLike(createError).code,
+          stack: asErrorLike(createError).stack,
+          logs: asErrorLike(createError).logs,
         });
         
-        if (createError?.logs) {
-          console.error('[registerSolanaWallet] Transaction logs:', createError.logs);
+        if (asErrorLike(createError).logs) {
+          console.error('[registerSolanaWallet] Transaction logs:', asErrorLike(createError).logs);
         }
         
-        const errorMsg = createError?.message || String(createError);
-        const logs = createError?.logs ? `\n\nTransaction logs:\n${createError.logs.join('\n')}` : '';
+        const errorMsg = asErrorLike(createError).message || String(createError);
+        const logs = asErrorLike(createError).logs ? `\n\nTransaction logs:\n${(asErrorLike(createError).logs || []).join('\n')}` : '';
         
         if (balance === BigInt(0)) {
           throw new Error(
@@ -991,10 +1005,10 @@ export async function registerSolanaWallet(
         }
         
         console.log('[registerSolanaWallet] Registry account validation passed ✓');
-      } catch (checkError: any) {
-        if (checkError.message.includes('does not exist') || 
-            checkError.message.includes('owner mismatch') ||
-            checkError.message.includes('has no data')) {
+      } catch (checkError: unknown) {
+        if ((asErrorLike(checkError).message || '').includes('does not exist') || 
+            (asErrorLike(checkError).message || '').includes('owner mismatch') ||
+            (asErrorLike(checkError).message || '').includes('has no data')) {
           throw checkError;
         }
         console.warn('[registerSolanaWallet] Could not check registry account:', checkError);
@@ -1015,40 +1029,40 @@ export async function registerSolanaWallet(
             tokenProgram: TOKEN_PROGRAM_ID,
           })
           .rpc();
-      } catch (rpcError: any) {
+      } catch (rpcError: unknown) {
         console.error('[registerSolanaWallet] RPC error:', rpcError);
         console.error('[registerSolanaWallet] RPC error details:', {
-          message: rpcError?.message,
-          error: rpcError?.error,
-          logs: rpcError?.logs,
-          code: rpcError?.code,
-          stack: rpcError?.stack,
+          message: asErrorLike(rpcError).message,
+          error: asErrorLike(rpcError).error,
+          logs: asErrorLike(rpcError).logs,
+          code: asErrorLike(rpcError).code,
+          stack: asErrorLike(rpcError).stack,
         });
         throw rpcError;
       }
 
       console.log('[registerSolanaWallet] Transaction successful:', tx);
       return tx;
-    } catch (programError: any) {
+    } catch (programError: unknown) {
       console.error('[registerSolanaWallet] Solana program error:', programError);
-      if (programError.logs) {
-        console.error('[registerSolanaWallet] Program logs:', programError.logs);
+      if (asErrorLike(programError).logs) {
+        console.error('[registerSolanaWallet] Program logs:', asErrorLike(programError).logs);
       }
       throw programError;
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[registerSolanaWallet] Error:', error);
     
-    if (error?.code === 4001 || error?.message?.includes('User rejected')) {
+    if (asErrorLike(error).code === 4001 || asErrorLike(error).message?.includes('User rejected')) {
       throw new Error('User rejected the transaction');
     }
-    if (error?.code === 6000 || error?.error?.code === 6000) {
+    if (asErrorLike(error).code === 6000 || asErrorLike(error).error?.code === 6000) {
       throw new Error('Wallet already registered');
     }
     
-    const errorMsg = error?.message || error?.error?.message || error?.toString() || 'Unknown error';
-    const errorCode = error?.code || error?.error?.code || '';
-    const errorLogs = error?.logs ? `\nLogs: ${error.logs.join('\n')}` : '';
+    const errorMsg = asErrorLike(error).message || asErrorLike(error).error?.message || String(error) || 'Unknown error';
+    const errorCode = asErrorLike(error).code || asErrorLike(error).error?.code || '';
+    const errorLogs = asErrorLike(error).logs ? `\nLogs: ${(asErrorLike(error).logs || []).join('\n')}` : '';
     throw new Error(`Solana wallet registration failed: ${errorMsg}${errorCode ? ` (code: ${errorCode})` : ''}${errorLogs}`);
   }
 }

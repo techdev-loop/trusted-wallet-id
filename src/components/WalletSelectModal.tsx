@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { Chain, WalletConnectionMethod } from "@/lib/web3";
+import type { InjectedWalletWindow } from "@/lib/injected-wallet-window";
 
 export interface WalletOption {
   id: string;
@@ -130,14 +131,11 @@ export function WalletSelectModal({
     // Check for Tron wallets
     if (selectedChain === "tron") {
       if (typeof window !== "undefined") {
-        const win = window as any;
+        const win = window as unknown as InjectedWalletWindow;
         const userAgent = String(navigator.userAgent || "").toLowerCase();
         // TronLink injects tronWeb or tronLink
         if (win.tronWeb || win.tronLink) {
           detected.push("tronlink");
-        }
-        // Check for other Tron wallets that might inject tronWeb
-        if (win.tronWeb) {
         }
         if (
           win.trustwallet?.tronLink ||
@@ -150,7 +148,7 @@ export function WalletSelectModal({
         if (win.okxwallet?.tronLink || win.okxwallet) {
           detected.push("okxwallet");
         }
-        if (win.safepal || win.ethereum?.isSafePal || win.ethereum?.providers?.some((provider: any) => provider?.isSafePal)) {
+        if (win.safepal || win.ethereum?.isSafePal || win.ethereum?.providers?.some((provider) => provider?.isSafePal)) {
           detected.push("safepal");
         }
       }
@@ -159,7 +157,7 @@ export function WalletSelectModal({
     // Check for Phantom and other Solana wallets
     if (selectedChain === "solana") {
       if (typeof window !== "undefined") {
-        const win = window as any;
+        const win = window as unknown as InjectedWalletWindow;
         if (win.phantom) {
           detected.push("phantom");
         }

@@ -49,6 +49,12 @@ import {
   markDashboardEvmLinkPending,
   readDashboardEvmLinkPending,
 } from "@/lib/dashboard-evm-link-pending";
+import {
+  clearDashboardSolanaLinkPending,
+  markDashboardSolanaLinkPending,
+  readDashboardSolanaLinkPending,
+} from "@/lib/dashboard-solana-link-pending";
+import { clearSolanaMobileConnect, consumeSolanaMobileConnectCallback } from "@/lib/solana-mobile-connect";
 import { WalletSelectModal } from "@/components/WalletSelectModal";
 import FIUlinkAppShell from "@/components/landing/FIUlinkAppShell";
 import {
@@ -143,12 +149,13 @@ const Dashboard = () => {
   const [nationalId, setNationalId] = useState("");
   const [country, setCountry] = useState("");
   const [consentAccepted, setConsentAccepted] = useState(false);
-  const [walletAddress, setWalletAddress] = useState("");
+  const initialPayReady = readDashboardPayReady();
+  const [walletAddress, setWalletAddress] = useState(initialPayReady?.walletAddress ?? "");
   const [messageToSign, setMessageToSign] = useState("");
   const [signature, setSignature] = useState("");
-  const [paymentReadyToPay, setPaymentReadyToPay] = useState(false);
+  const [paymentReadyToPay, setPaymentReadyToPay] = useState(Boolean(initialPayReady));
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
-  const [selectedChain, setSelectedChain] = useState<Chain>("ethereum");
+  const [selectedChain, setSelectedChain] = useState<Chain>(initialPayReady?.chain ?? "ethereum");
   const [activeTab, setActiveTab] = useState("wallets");
   const [walletPendingRemove, setWalletPendingRemove] = useState<DashboardData["linkedWallets"][number] | null>(null);
   const [isRemovingWallet, setIsRemovingWallet] = useState(false);
@@ -157,6 +164,8 @@ const Dashboard = () => {
   const canAccessAdmin = session?.user.role === "admin" || session?.user.role === "compliance";
   const tronLinkResumeStarted = useRef(false);
   const evmLinkResumeStarted = useRef(false);
+  const solanaLinkResumeStarted = useRef(false);
+  const [walletResumeTick, setWalletResumeTick] = useState(0);
 
   const loadDashboard = async () => {
     try {
@@ -203,6 +212,28 @@ const Dashboard = () => {
     void loadDashboard();
     void loadKycStatus();
   }, [navigate]);
+
+  useEffect(() => {
+    const onResume = () => {
+      if (document.visibilityState === "hidden") return;
+      setWalletResumeTick((tick) => tick + 1);
+      const payReady = readDashboardPayReady();
+      if (payReady) {
+        setSelectedChain(payReady.chain);
+        setWalletAddress(payReady.walletAddress);
+        setPaymentReadyToPay(true);
+        setActiveTab("wallets");
+      }
+    };
+    window.addEventListener("pageshow", onResume);
+    window.addEventListener("focus", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    return () => {
+      window.removeEventListener("pageshow", onResume);
+      window.removeEventListener("focus", onResume);
+      document.removeEventListener("visibilitychange", onResume);
+    };
+  }, []);
 
   useEffect(() => {
     const tab = searchParams.get("tab");
@@ -358,6 +389,10 @@ const Dashboard = () => {
     if (chain === "ethereum" || chain === "bsc") {
       clearDashboardEvmLinkPending();
     }
+    if (chain === "solana") {
+      clearDashboardSolanaLinkPending();
+      clearSolanaMobileConnect();
+    }
     void notifyDashboardEvent({
       event: "wallet_verified",
       chain,
@@ -401,6 +436,7 @@ const Dashboard = () => {
           normalizedAddress = result.address;
         }
       } else {
+        markDashboardSolanaLinkPending(walletId);
         const requestedSolanaWallet = walletId === "solflare" ? "solflare" : walletId === "phantom" ? "phantom" : undefined;
         normalizedAddress = await solanaWallet.connectWallet(requestedSolanaWallet);
       }
@@ -435,11 +471,21 @@ const Dashboard = () => {
         return;
       }
 
+      const waitingForSolanaReturn = /timed out|return here|opened your wallet|approve solana/i.test(message);
+      if (selectedChain === "solana" && readDashboardSolanaLinkPending() && !rejected && waitingForSolanaReturn) {
+        toast.message("Approve the Solana connection in your wallet, then return to this dashboard.");
+        return;
+      }
+
       if (selectedChain === "tron") {
         clearDashboardTronLinkPending();
       }
       if (selectedChain === "ethereum" || selectedChain === "bsc") {
         clearDashboardEvmLinkPending();
+      }
+      if (selectedChain === "solana") {
+        clearDashboardSolanaLinkPending();
+        clearSolanaMobileConnect();
       }
       void notifyDashboardEvent({
         event: "wallet_flow_failed",
@@ -463,7 +509,9 @@ const Dashboard = () => {
     setSelectedChain("tron");
 
     if (!tronWallet.address || !isTronAddress(tronWallet.address)) {
-      if (!processingWallet && (hasTronWcPending() || pending)) {
+      // Resume only an in-flight WalletConnect pairing. Dashboard pending alone
+      // must not start a fresh QR, or a mobile return would cover Pay 10 USDT.
+      if (!processingWallet && hasTronWcPending()) {
         void tronWallet.connect("walletconnect").catch(() => undefined);
       }
       return;
@@ -489,7 +537,7 @@ const Dashboard = () => {
         setProcessingWallet(false);
       }
     })();
-  }, [completeWalletLinkAfterConnect, processingWallet, tronWallet]);
+  }, [completeWalletLinkAfterConnect, processingWallet, tronWallet, walletResumeTick]);
 
   // After a mobile ETH/BSC wallet round-trip, finish sign+link on dashboard for 10 USDT pay.
   useEffect(() => {
@@ -525,7 +573,58 @@ const Dashboard = () => {
         setProcessingWallet(false);
       }
     })();
-  }, [completeWalletLinkAfterConnect, processingWallet, wagmiWallet]);
+  }, [completeWalletLinkAfterConnect, processingWallet, wagmiWallet, walletResumeTick]);
+
+  // After a mobile Solana wallet round-trip, finish sign+link on dashboard for 10 USDT pay.
+  useEffect(() => {
+    const pending = readDashboardSolanaLinkPending();
+    if (!pending) return;
+    setSelectedChain("solana");
+
+    let callbackAddress: string | null = null;
+    try {
+      callbackAddress = consumeSolanaMobileConnectCallback();
+    } catch {
+      callbackAddress = null;
+    }
+    if (!solanaWallet.address && !callbackAddress) return;
+    if (solanaLinkResumeStarted.current || processingWallet) return;
+
+    solanaLinkResumeStarted.current = true;
+    void (async () => {
+      try {
+        setProcessingWallet(true);
+        setIsWalletModalOpen(false);
+        const requested =
+          pending.walletId === "solflare" ? "solflare" : pending.walletId === "phantom" ? "phantom" : undefined;
+        const normalizedAddress = await solanaWallet.connectWallet(requested);
+        await completeWalletLinkAfterConnect(normalizedAddress, "solana");
+      } catch (error) {
+        solanaLinkResumeStarted.current = false;
+        const message =
+          error instanceof ApiError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : "Failed to finish Solana wallet verification";
+        const rejected =
+          message.includes("User rejected") || message.includes("user rejected");
+        const waiting =
+          /opened your wallet|return here|sign, then return|wallet browser/i.test(message);
+        if (rejected) {
+          clearDashboardSolanaLinkPending();
+          clearSolanaMobileConnect();
+        }
+        if (waiting) {
+          toast.message("Approve and sign in your Solana wallet, then return to this dashboard.");
+          return;
+        }
+        toast.error(message);
+      } finally {
+        setProcessingWallet(false);
+      }
+    })();
+  }, [completeWalletLinkAfterConnect, processingWallet, solanaWallet, walletResumeTick]);
 
   const handlePayUsdt = async () => {
     if (!walletAddress) {
@@ -742,7 +841,7 @@ const Dashboard = () => {
     onLogout: () => void handleLogout(),
   };
 
-  if (loading) {
+  if (loading && !paymentReadyToPay) {
     return (
       <FIUlinkAppShell {...shellProps} loading loadingMessage="Loading your dashboard…">
         <span />
@@ -902,7 +1001,7 @@ const Dashboard = () => {
                 </div>
               )}
 
-              {(effectiveKycStatus === "pending" || effectiveKycStatus === "verified") && (
+              {(effectiveKycStatus === "pending" || effectiveKycStatus === "verified" || paymentReadyToPay) && (
                 <div className="space-y-4">
                   {/* Chain Selection */}
                   <div className="space-y-2">

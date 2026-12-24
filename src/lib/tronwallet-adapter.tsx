@@ -538,7 +538,11 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
   // Expose current Tron wallet session globally for transaction helpers in web3.ts.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const win = window as any;
+    const win = window as unknown as InjectedWindowLike & {
+      __tronSessionAdapter?: TronSessionAdapter | null;
+      __tronSessionAddress?: string | null;
+      __tronSessionAdapterType?: TronAdapterType | null;
+    };
     win.__tronSessionAdapter = adapter ?? null;
     win.__tronSessionAddress = address ?? null;
     win.__tronSessionAdapterType = connectedAdapterType ?? null;
@@ -561,7 +565,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       }
       // Check for TronLink first (most common)
       if (typeof window !== 'undefined') {
-        const win = window as any;
+        const win = window as unknown as InjectedWindowLike;
         if (win.trustwallet) {
           addTronDebug('autoConnect:trust:detected');
           try {
@@ -620,7 +624,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
         // No injected provider was found. Restore a previously-paired
         // WalletConnect session if one was persisted (e.g. user connected via
         // Trust on mobile, then refreshed the page).
-        if (hasPersistedTronWalletConnectSession()) {
+        if (hasPersistedTronWalletConnectSession() || hasTronWcPending()) {
           addTronDebug('autoConnect:wc-restore:detected');
           try {
             const restored = await restoreWalletConnectAdapter();
@@ -650,7 +654,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
 
     const resume = async () => {
       if (adapterRef.current?.address) return;
-      if (!hasPersistedTronWalletConnectSession()) return;
+      if (!hasPersistedTronWalletConnectSession() && !hasTronWcPending()) return;
       try {
         const restored = await restoreWalletConnectAdapter();
         if (!restored?.address) return;
@@ -926,7 +930,7 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       setAddress(connectedAddress);
       setConnectedAdapterType(adapterType);
       return connectedAddress;
-    } catch (err: any) {
+    } catch (err: unknown) {
       const error = err instanceof Error ? err : new Error(String(err));
       setError(error);
       
@@ -988,11 +992,12 @@ export function TronWalletProvider({ children }: { children: ReactNode }) {
       }
 
       return signature;
-    } catch (err: any) {
-      if (err?.message?.includes('User rejected') || err?.message?.includes('USER_CANCEL')) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('User rejected') || message.includes('USER_CANCEL')) {
         throw new Error('User rejected the signature request');
       }
-      throw new Error(err?.message || 'Failed to sign message');
+      throw new Error(message || 'Failed to sign message');
     }
   }, [adapter, connectedAdapterType]);
 

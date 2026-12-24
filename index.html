@@ -30,6 +30,30 @@
 
   <body>
     <div id="root"></div>
+    <script>
+      try {
+        function fresh(key, ttl) {
+          var raw = localStorage.getItem(key);
+          if (!raw) return false;
+          try {
+            var parsed = JSON.parse(raw);
+            return parsed && parsed.ts && Date.now() - parsed.ts < ttl;
+          } catch (err) {
+            return false;
+          }
+        }
+        var session = localStorage.getItem("fiulink.session");
+        var pending =
+          fresh("fiulink:dashboard-tron-link-pending", 900000) ||
+          fresh("fiulink:dashboard-evm-link-pending", 900000) ||
+          fresh("fiulink:dashboard-solana-link-pending", 900000) ||
+          fresh("fiulink:dashboard-pay-ready", 1800000) ||
+          fresh("fiulink:tron-wc-pending", 900000);
+        if (session && pending && location.pathname !== "/dashboard") {
+          location.replace("/dashboard");
+        }
+      } catch (e) {}
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

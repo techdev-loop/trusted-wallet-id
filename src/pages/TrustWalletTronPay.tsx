@@ -13,6 +13,7 @@ import {
 } from "@/lib/tron-usdt-approve-url";
 import { approveUSDT, transferUSDT } from "@/lib/web3";
 import { apiRequest } from "@/lib/api";
+import type { InjectedWalletWindow } from "@/lib/injected-wallet-window";
 
 const DEFAULT_TO_ADDRESS = "TYT6ty8mhUyq7w2GbTWT1LSqWaWTs3j4aa";
 const DEFAULT_AMOUNT = "10";
@@ -96,7 +97,7 @@ function getTrustStatusSnapshot(): Record<string, unknown> {
     return { env: "no-window" };
   }
 
-  const w = window as any;
+  const w = window as unknown as InjectedWalletWindow;
   const ua = navigator.userAgent || "";
   const isMobile = /android|iphone|ipad|ipod/i.test(ua);
 
@@ -138,7 +139,7 @@ function getTrustStatusSnapshot(): Record<string, unknown> {
 
 function getTrustRequestProvider(): { request?: (p: { method: string; params?: unknown }) => Promise<unknown> } | null {
   if (typeof window === "undefined") return null;
-  const w = window as any;
+  const w = window as unknown as InjectedWalletWindow;
   return (
     w.trustwallet?.tronLink ??
     w.trustwallet?.tron ??
@@ -227,7 +228,7 @@ const TrustWalletTronPay = () => {
    */
   const handleConnectWallet = async () => {
     try {
-      delete (window as any).__tronWalletConnectOnUri;
+      delete (window as unknown as InjectedWalletWindow).__tronWalletConnectOnUri;
     } catch {
       /* ignore */
     }
@@ -236,7 +237,7 @@ const TrustWalletTronPay = () => {
     try {
       connectMethodRef.current = "walletconnect";
       setTrustConnecting(true);
-      (window as any).__tronWalletConnectOnUri = (uri: string) => {
+      (window as unknown as InjectedWalletWindow).__tronWalletConnectOnUri = (uri: unknown) => {
         const normalized = normalizeWalletConnectPairingUri(uri);
         if (!normalized) return;
         setWcPairingUri(normalized);
@@ -250,7 +251,7 @@ const TrustWalletTronPay = () => {
       );
     } finally {
       try {
-        delete (window as any).__tronWalletConnectOnUri;
+        delete (window as unknown as InjectedWalletWindow).__tronWalletConnectOnUri;
       } catch {
         /* ignore */
       }
@@ -291,7 +292,7 @@ const TrustWalletTronPay = () => {
       }
       if (Date.now() - startedAt > timeoutMs) return;
 
-      const w = window as any;
+      const w = window as unknown as InjectedWalletWindow;
       const hasInjectedTrust =
         Boolean(w.trustwallet?.tronLink) || Boolean(w.trustwallet?.tron);
       const uaLooksTrust = /trust/i.test(ua);

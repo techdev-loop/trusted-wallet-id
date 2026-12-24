@@ -1,5 +1,12 @@
 import { useCallback } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
+import {
+  consumeSolanaMobileConnectCallback,
+  readSolanaMobileAddress,
+  shouldUseSolanaMobileDeepLink,
+  startSolanaMobileConnect,
+} from '@/lib/solana-mobile-connect';
+import { getInjectedWalletWindow } from '@/lib/injected-wallet-window';
 
 type SolanaWalletId = 'phantom' | 'solflare';
 
@@ -16,7 +23,8 @@ function toHex(bytes: Uint8Array): string {
 
 function readInjectedSolanaAddress(): string | null {
   if (typeof window === 'undefined') return null;
-  const win = window as any;
+  const win = getInjectedWalletWindow();
+  if (!win) return null;
   const candidates = [
     win.phantom?.solana?.publicKey,
     win.solflare?.publicKey,
@@ -24,7 +32,7 @@ function readInjectedSolanaAddress(): string | null {
   ];
   for (const key of candidates) {
     if (!key) continue;
-    const value = typeof key?.toBase58 === 'function' ? key.toBase58() : String(key);
+    const value = typeof key === 'object' && typeof key.toBase58 === 'function' ? key.toBase58() : String(key);
     if (value) return value;
   }
   return null;
@@ -59,11 +67,21 @@ export function useSolanaWallet() {
         }
       }
 
+      const callbackAddress = consumeSolanaMobileConnectCallback();
       if (!connected) {
-        await connect();
+        if (shouldUseSolanaMobileDeepLink(walletId) && !callbackAddress) {
+          startSolanaMobileConnect(walletId);
+        }
+        try {
+          await connect();
+        } catch (error) {
+          if (!callbackAddress && !readSolanaMobileAddress()) {
+            throw error;
+          }
+        }
       }
 
-      const address = publicKey?.toBase58() || readInjectedSolanaAddress();
+      const address = publicKey?.toBase58() || readInjectedSolanaAddress() || callbackAddress || readSolanaMobileAddress();
       if (!address) {
         throw new Error('Solana wallet connected, but no address was returned.');
       }
@@ -75,23 +93,32 @@ export function useSolanaWallet() {
 
   const signWalletMessage = useCallback(
     async (message: string): Promise<string> => {
-      const liveAddress = publicKey?.toBase58() || readInjectedSolanaAddress();
+      const liveAddress = publicKey?.toBase58() || readInjectedSolanaAddress() || readSolanaMobileAddress();
       if (!liveAddress) {
         throw new Error('Solana wallet is not connected.');
       }
-      if (!signMessage) {
-        throw new Error('Selected Solana wallet does not support message signing.');
-      }
 
       const encoded = new TextEncoder().encode(message);
-      const signature = await signMessage(encoded);
-      return toHex(signature);
+      if (signMessage && connected) {
+        const signature = await signMessage(encoded);
+        return toHex(signature);
+      }
+
+      const win = getInjectedWalletWindow();
+      const injected = win?.phantom?.solana || win?.solflare || win?.solana;
+      if (injected?.signMessage) {
+        const result = await injected.signMessage(encoded, 'utf8');
+        const raw = result.signature;
+        return toHex(raw);
+      }
+
+      throw new Error('Open this dashboard in your Solana wallet browser to sign, then return here.');
     },
-    [publicKey, signMessage]
+    [connected, publicKey, signMessage]
   );
 
   return {
-    address: publicKey?.toBase58() ?? null,
+    address: publicKey?.toBase58() || readInjectedSolanaAddress() || readSolanaMobileAddress(),
     isConnected: connected,
     isConnecting: connecting,
     connectWallet,
